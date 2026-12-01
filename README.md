@@ -19,6 +19,8 @@ The API has six operations: `POST /devices`, `GET /devices`,
 `GET /devices/{device_id}`, `PATCH /devices/{device_id}/status`, `GET /alerts`,
 and `GET /health`.
 
+![NetPulse Swagger UI showing the six API operations](swagger-ui.png)
+
 To try the alert flow, register an online device, patch it to `offline` twice,
 then list alerts. Exactly one alert is recorded for the online-to-offline
 transition. Re-registering an existing ID returns HTTP 409.
