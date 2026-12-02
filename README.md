@@ -15,15 +15,22 @@ uvicorn app.main:app --reload
 ```
 
 Open [http://127.0.0.1:8000/docs](http://127.0.0.1:8000/docs) for Swagger UI.
-The API has six operations: `POST /devices`, `GET /devices`,
-`GET /devices/{device_id}`, `PATCH /devices/{device_id}/status`, `GET /alerts`,
-and `GET /health`.
+The API also provides `GET /devices/summary` and the simulated asynchronous
+`GET /devices/{device_id}/probe`. Probe results do not contact real devices or
+change device status or alerts.
 
-![NetPulse Swagger UI showing the six API operations](swagger-ui.png)
+![NetPulse Swagger UI showing all eight API operations](swagger-ui.png)
 
 To try the alert flow, register an online device, patch it to `offline` twice,
 then list alerts. Exactly one alert is recorded for the online-to-offline
-transition. Re-registering an existing ID returns HTTP 409.
+transition. Re-registering an existing ID returns HTTP 409. Device and alert
+data are held in memory and reset when the application process restarts.
+
+Run the async waiting demonstration from the project root:
+
+```bash
+python -m examples.async_probe_demo
+```
 
 ## Test
 
@@ -33,8 +40,8 @@ python -m pytest -q
 
 ## Architecture
 
-- **Routes** (`app/routes`) define the HTTP contract, validate requests, and
-  translate service exceptions to HTTP errors.
+- **Routes** (`app/routes`) define the HTTP contract and validate requests;
+  `app/main.py` maps domain exceptions to HTTP errors.
 - **Service** (`app/services`) implements device registration, lookup, and
   status-transition rules without HTTP or storage details.
 - **Repository** (`app/repositories`) owns the in-memory device dictionary and

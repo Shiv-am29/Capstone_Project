@@ -1,3 +1,5 @@
+import asyncio
+
 import pytest
 
 from app.models import DeviceCreate
@@ -7,6 +9,7 @@ from app.services.device_service import (
     DeviceNotFoundError,
     DeviceService,
 )
+from app.services.probe import simulate_device_probe
 
 
 @pytest.fixture
@@ -14,11 +17,15 @@ def service() -> DeviceService:
     return DeviceService(InMemoryDeviceRepository())
 
 
-def device(device_id: str = "RTR-101", status: str = "online") -> DeviceCreate:
+def device(
+    device_id: str = "RTR-101",
+    status: str = "online",
+    device_type: str = "router",
+) -> DeviceCreate:
     return DeviceCreate(
         device_id=device_id,
         name="Branch Router",
-        device_type="router",
+        device_type=device_type,
         ip_address="192.168.10.1",
         status=status,
     )
@@ -73,3 +80,37 @@ def test_repeated_offline_status_creates_no_second_alert(
     service.update_status("RTR-101", "offline")
 
     assert len(service.list_alerts()) == 1
+
+
+def test_empty_device_summary(service: DeviceService) -> None:
+    assert service.get_device_summary().model_dump() == {
+        "total_devices": 0,
+        "online_count": 0,
+        "offline_count": 0,
+        "device_types": [],
+    }
+
+
+def test_populated_summary_counts_statuses_and_sorts_unique_types(
+    service: DeviceService,
+) -> None:
+    service.register(device(device_id="RTR-101", device_type="router"))
+    service.register(device(device_id="SW-102", device_type="switch"))
+    service.register(
+        device(device_id="RTR-103", status="offline", device_type="router")
+    )
+
+    assert service.get_device_summary().model_dump() == {
+        "total_devices": 3,
+        "online_count": 2,
+        "offline_count": 1,
+        "device_types": ["router", "switch"],
+    }
+
+
+def test_simulated_device_probe_returns_expected_result() -> None:
+    assert asyncio.run(simulate_device_probe("RTR-101")) == {
+        "device_id": "RTR-101",
+        "reachable": True,
+        "simulated": True,
+    }

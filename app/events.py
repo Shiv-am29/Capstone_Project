@@ -1,7 +1,7 @@
 from datetime import datetime, timezone
 
 from app.models import AlertResponse
-from app.repositories.device_repository import DeviceRepository
+from app.repositories.contracts import DeviceRepository
 
 
 def create_offline_alert(

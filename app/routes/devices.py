@@ -1,16 +1,15 @@
-from fastapi import APIRouter, HTTPException, Request, status
+from fastapi import APIRouter, Request, status
 
 from app.models import (
     AlertResponse,
     DeviceCreate,
+    DeviceProbeResponse,
     DeviceResponse,
+    DeviceSummary,
     StatusUpdate,
 )
-from app.services.device_service import (
-    DeviceAlreadyExistsError,
-    DeviceNotFoundError,
-    DeviceService,
-)
+from app.services.device_service import DeviceService
+from app.services.probe import simulate_device_probe
 
 router = APIRouter()
 
@@ -26,18 +25,17 @@ def _service(request: Request) -> DeviceService:
     responses={409: {"description": "A device with this ID already exists."}},
 )
 def register_device(device: DeviceCreate, request: Request) -> DeviceResponse:
-    try:
-        return _service(request).register(device)
-    except DeviceAlreadyExistsError as exc:
-        raise HTTPException(
-            status_code=status.HTTP_409_CONFLICT,
-            detail=f"Device '{exc}' already exists.",
-        ) from exc
+    return _service(request).register(device)
 
 
 @router.get("/devices", response_model=list[DeviceResponse])
 def list_devices(request: Request) -> list[DeviceResponse]:
     return _service(request).list_devices()
+
+
+@router.get("/devices/summary", response_model=DeviceSummary)
+def get_device_summary(request: Request) -> DeviceSummary:
+    return _service(request).get_device_summary()
 
 
 @router.get(
@@ -46,13 +44,19 @@ def list_devices(request: Request) -> list[DeviceResponse]:
     responses={404: {"description": "Device not found."}},
 )
 def get_device(device_id: str, request: Request) -> DeviceResponse:
-    try:
-        return _service(request).get(device_id)
-    except DeviceNotFoundError as exc:
-        raise HTTPException(
-            status_code=status.HTTP_404_NOT_FOUND,
-            detail=f"Device '{exc}' not found.",
-        ) from exc
+    return _service(request).get_device(device_id)
+
+
+@router.get(
+    "/devices/{device_id}/probe",
+    response_model=DeviceProbeResponse,
+    responses={404: {"description": "Device not found."}},
+)
+async def probe_device(
+    device_id: str, request: Request
+) -> DeviceProbeResponse:
+    _service(request).get_device(device_id)
+    return DeviceProbeResponse(**await simulate_device_probe(device_id))
 
 
 @router.patch(
@@ -63,13 +67,7 @@ def get_device(device_id: str, request: Request) -> DeviceResponse:
 def update_device_status(
     device_id: str, update: StatusUpdate, request: Request
 ) -> DeviceResponse:
-    try:
-        return _service(request).update_status(device_id, update.status)
-    except DeviceNotFoundError as exc:
-        raise HTTPException(
-            status_code=status.HTTP_404_NOT_FOUND,
-            detail=f"Device '{exc}' not found.",
-        ) from exc
+    return _service(request).update_status(device_id, update.status)
 
 
 @router.get("/alerts", response_model=list[AlertResponse])
