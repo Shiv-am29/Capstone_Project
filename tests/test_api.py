@@ -1,19 +1,13 @@
 from fastapi.testclient import TestClient
 
-from app.main import create_app
-from app.repositories.device_repository import InMemoryDeviceRepository
 
-
-def test_health_and_openapi_expose_eight_operations() -> None:
-    client = TestClient(create_app(InMemoryDeviceRepository()))
-
+def test_health_and_openapi_expose_eight_operations(client: TestClient) -> None:
     assert client.get("/health").json() == {"status": "ok"}
     paths = client.get("/openapi.json").json()["paths"]
     assert sum(len(operations) for operations in paths.values()) == 8
 
 
-def test_device_lifecycle_and_offline_alert() -> None:
-    client = TestClient(create_app(InMemoryDeviceRepository()))
+def test_device_lifecycle_and_offline_alert(client: TestClient) -> None:
     device = {
         "device_id": "RTR-101",
         "name": "Branch Router",
@@ -33,8 +27,7 @@ def test_device_lifecycle_and_offline_alert() -> None:
     assert alerts[0]["device_id"] == "RTR-101"
 
 
-def test_invalid_ipv4_and_missing_device_return_errors() -> None:
-    client = TestClient(create_app(InMemoryDeviceRepository()))
+def test_invalid_ipv4_and_missing_device_return_errors(client: TestClient) -> None:
     invalid_device = {
         "device_id": "RTR-101",
         "name": "Branch Router",
@@ -50,8 +43,7 @@ def test_invalid_ipv4_and_missing_device_return_errors() -> None:
     )
 
 
-def test_summary_probe_and_centralized_error_responses() -> None:
-    client = TestClient(create_app(InMemoryDeviceRepository()))
+def test_summary_probe_and_centralized_error_responses(client: TestClient) -> None:
     router = {
         "device_id": "RTR-101",
         "name": "Branch Router",

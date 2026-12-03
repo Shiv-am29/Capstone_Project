@@ -1,9 +1,11 @@
 import asyncio
+from collections.abc import Iterator
 
 import pytest
 
 from app.models import DeviceCreate
 from app.repositories.device_repository import InMemoryDeviceRepository
+from app.repositories.sqlalchemy_device_repository import SQLAlchemyDeviceRepository
 from app.services.device_service import (
     DeviceAlreadyExistsError,
     DeviceNotFoundError,
@@ -12,9 +14,15 @@ from app.services.device_service import (
 from app.services.probe import simulate_device_probe
 
 
-@pytest.fixture
-def service() -> DeviceService:
-    return DeviceService(InMemoryDeviceRepository())
+@pytest.fixture(params=["in-memory", "sqlite"])
+def service(request: pytest.FixtureRequest) -> Iterator[DeviceService]:
+    """Run the business rules against both repository implementations."""
+    if request.param == "in-memory":
+        yield DeviceService(InMemoryDeviceRepository())
+        return
+    session_factory = request.getfixturevalue("session_factory")
+    with session_factory() as session:
+        yield DeviceService(SQLAlchemyDeviceRepository(session))
 
 
 def device(
