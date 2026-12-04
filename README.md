@@ -4,7 +4,7 @@ NetPulse is a small FastAPI modular monolith for registering network devices and
 recording an alert when a device transitions from online to offline. Devices and
 alerts are persisted in a local SQLite file (`netpulse.db`, created at startup and
 ignored by Git) through SQLAlchemy, so data survives restarts. It does not ping
-devices.
+devices. A React dashboard (`frontend/`) shows the device inventory from the API.
 
 ## Run
 
@@ -20,12 +20,81 @@ The API also provides `GET /devices/summary` and the simulated asynchronous
 `GET /devices/{device_id}/probe`. Probe results do not contact real devices or
 change device status or alerts.
 
-![NetPulse Swagger UI showing all eight API operations](swagger-ui.png)
+![NetPulse Swagger UI showing all eight API operations, with GET /devices?status=offline expanded](swagger-ui.png)
 
 To try the alert flow, register an online device, patch it to `offline` twice,
 then list alerts. Exactly one alert is recorded for the online-to-offline
 transition. Re-registering an existing ID returns HTTP 409. Data stays in
 `netpulse.db` across restarts; delete that file to start from an empty database.
+
+## Filtering and paging devices
+
+`GET /devices` returns a JSON list of devices sorted by `device_id`. All query
+parameters are optional and can be combined:
+
+| Parameter     | Meaning                                                                  |
+| ------------- | ------------------------------------------------------------------------ |
+| `status`      | `online` or `offline`                                                    |
+| `device_type` | `router`, `switch` or `server`                                           |
+| `search`      | case-insensitive text found in the name, device ID or IP address         |
+| `limit`       | page size, 1-100                                                         |
+| `offset`      | matching devices to skip (0 or more)                                     |
+
+With neither `limit` nor `offset`, all matches are returned. An `offset` without
+a `limit` returns `DEFAULT_PAGE_SIZE` (10, set in `app/config.py`) devices. Values
+outside the ranges above (for example `limit=0`, `limit=101`, `offset=-1`) return
+HTTP 422. Filtering, sorting and paging run in SQL (`find_devices` in
+`SQLAlchemyDeviceRepository`), and `GET /devices/summary` still counts every device.
+
+```bash
+curl "http://127.0.0.1:8000/devices?status=offline"
+curl "http://127.0.0.1:8000/devices?device_type=router&search=cisco"
+curl "http://127.0.0.1:8000/devices?limit=5&offset=5"
+```
+
+## Demo data
+
+`scripts/seed_devices.py` adds 15 demo devices (5 routers, 5 switches, 5 servers;
+11 online, 4 offline) to `netpulse.db`. Run it from anywhere:
+
+```bash
+python scripts/seed_devices.py
+```
+
+Devices are registered through `DeviceService`, like `POST /devices`. Because the
+API takes a caller-supplied `device_id`, each demo device has a stable ID
+(`RTR-601`..`RTR-605`, `SW-601`..`SW-605`, `SRV-601`..`SRV-605`). The script is
+safe to repeat: a demo device is skipped when a device with the same name, IP
+address or ID already exists, and it reports how many were inserted and skipped.
+It never changes or deletes other records. Offline demo devices are created
+offline, so (as with `POST /devices`) they raise no alert.
+
+## React dashboard
+
+`frontend/` is a React + TypeScript + Vite app. It fetches `GET /devices` when the
+page loads and shows Total, Online and Offline device cards, calculated from the
+returned records, above a device inventory table (ID, name, type, IP address,
+status). It has loading, empty and error states (with a "Try again" button). Device
+IDs are shown exactly as the API returns them, so any string ID works.
+
+Run FastAPI first (see above), then in a second terminal:
+
+```bash
+cd frontend
+npm install
+npm run build   # type-checks and builds
+npm run dev     # http://localhost:5173/
+```
+
+The Vite dev and preview servers proxy `/devices` to FastAPI at
+`http://127.0.0.1:8000` (`frontend/vite.config.ts`), so the browser calls
+`GET /devices` on the Vite origin and no CORS configuration is needed. In
+development, React StrictMode runs the load effect twice; the first request is
+cancelled and the second returns HTTP 200.
+
+![NetPulse React dashboard](dashboard.png)
+
+Interactive search, filters and pagination in the UI are not implemented yet.
 
 Run the async waiting demonstration from the project root:
 
@@ -108,18 +177,23 @@ whole request.
 
 ```bash
 python -m pytest -q
+cd frontend && npm run build && npm run lint
 ```
 
-Tests use temporary SQLite databases (the `get_session` dependency is
-overridden) and never touch `netpulse.db`.
+Python tests use temporary SQLite databases (the `get_session` dependency is
+overridden) and never touch `netpulse.db`. `npm run build` type-checks and builds
+the dashboard.
 
 ## Architecture
 
-- **Routes** (`app/routes`) define the HTTP contract and validate requests;
-  `app/main.py` maps domain exceptions to HTTP errors.
-- **Service** (`app/services`) implements device registration, lookup, and
-  status-transition rules without HTTP or storage details.
+- **Routes** (`app/routes`) define the HTTP contract and validate requests,
+  including the `GET /devices` query parameters; `app/main.py` maps domain
+  exceptions to HTTP errors.
+- **Service** (`app/services`) implements device registration, lookup, listing
+  (including the default page size) and status-transition rules without HTTP or
+  storage details.
 - **Repository** (`app/repositories`) implements the `DeviceRepository` contract.
+  `find_devices(DeviceQuery)` filters, sorts and pages devices.
   `SQLAlchemyDeviceRepository` is used by the app; `InMemoryDeviceRepository`
   remains as a second implementation of the same contract.
 - **Database** (`app/db`) holds the engine, ORM models and the `get_session()`
@@ -128,6 +202,10 @@ overridden) and never touch `netpulse.db`.
   so a status change and its alert are saved together or not at all.
 - **Events** (`app/events.py`) creates and records offline alerts through the
   repository interface.
+- **Config** (`app/config.py`) holds `DEFAULT_PAGE_SIZE` and `MAX_PAGE_SIZE`.
+- **Scripts** (`scripts/`) hold operational tools such as `seed_devices.py`.
+- **Frontend** (`frontend/`) is the React dashboard; it only talks to the API over
+  HTTP.
 
 The app is one deployable modular monolith: these layers run in one process and
 are assembled by the FastAPI application. `app/dependencies.py` builds a

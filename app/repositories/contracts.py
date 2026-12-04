@@ -1,12 +1,38 @@
+from dataclasses import dataclass
 from typing import Protocol
 
-from app.models import AlertResponse, DeviceCreate, DeviceResponse, DeviceStatus
+from app.models import (
+    AlertResponse,
+    DeviceCreate,
+    DeviceResponse,
+    DeviceStatus,
+    DeviceType,
+)
+
+
+@dataclass(frozen=True)
+class DeviceQuery:
+    """Filters and page window for listing devices.
+
+    `search` is a case-insensitive text match on name, device ID or IP address.
+    A `limit` of None means no upper bound.
+    """
+
+    status: DeviceStatus | None = None
+    device_type: DeviceType | None = None
+    search: str | None = None
+    limit: int | None = None
+    offset: int = 0
 
 
 class DeviceRepository(Protocol):
     def add_device(self, device: DeviceCreate) -> DeviceResponse: ...
 
     def list_devices(self) -> list[DeviceResponse]: ...
+
+    def find_devices(self, query: DeviceQuery) -> list[DeviceResponse]:
+        """Matching devices sorted by device_id, then paged by offset/limit."""
+        ...
 
     def get_device(self, device_id: str) -> DeviceResponse | None: ...
 

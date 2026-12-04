@@ -1,10 +1,11 @@
 from datetime import timezone
 
-from sqlalchemy import literal_column, select
+from sqlalchemy import literal_column, or_, select
 from sqlalchemy.orm import Session
 
 from app.db.models import AlertRow, DeviceRow
 from app.models import AlertResponse, DeviceCreate, DeviceResponse, DeviceStatus
+from app.repositories.contracts import DeviceQuery
 
 
 def _to_device(row: DeviceRow) -> DeviceResponse:
@@ -42,6 +43,31 @@ class SQLAlchemyDeviceRepository:
     def list_devices(self) -> list[DeviceResponse]:
         # rowid keeps insertion order, matching the in-memory repository.
         statement = select(DeviceRow).order_by(literal_column("devices.rowid"))
+        return [_to_device(row) for row in self._session.scalars(statement)]
+
+    def find_devices(self, query: DeviceQuery) -> list[DeviceResponse]:
+        statement = select(DeviceRow)
+        if query.status is not None:
+            statement = statement.where(DeviceRow.status == query.status)
+        if query.device_type is not None:
+            statement = statement.where(DeviceRow.device_type == query.device_type)
+        if query.search:
+            # autoescape makes %, _ and \ in the search text match literally.
+            statement = statement.where(
+                or_(
+                    *(
+                        column.icontains(query.search, autoescape=True)
+                        for column in (
+                            DeviceRow.name,
+                            DeviceRow.device_id,
+                            DeviceRow.ip_address,
+                        )
+                    )
+                )
+            )
+        statement = statement.order_by(DeviceRow.device_id).offset(query.offset)
+        if query.limit is not None:
+            statement = statement.limit(query.limit)
         return [_to_device(row) for row in self._session.scalars(statement)]
 
     def get_device(self, device_id: str) -> DeviceResponse | None:

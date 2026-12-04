@@ -1,5 +1,6 @@
 import structlog
 
+from app.config import DEFAULT_PAGE_SIZE
 from app.events import create_offline_alert
 from app.models import (
     AlertResponse,
@@ -7,8 +8,9 @@ from app.models import (
     DeviceResponse,
     DeviceStatus,
     DeviceSummary,
+    DeviceType,
 )
-from app.repositories.contracts import DeviceRepository
+from app.repositories.contracts import DeviceQuery, DeviceRepository
 
 logger = structlog.get_logger("netpulse.services")
 
@@ -32,8 +34,27 @@ class DeviceService:
         logger.info("device_registered", device_id=registered.device_id)
         return registered
 
-    def list_devices(self) -> list[DeviceResponse]:
-        return self._repository.list_devices()
+    def list_devices(
+        self,
+        status: DeviceStatus | None = None,
+        device_type: DeviceType | None = None,
+        search: str | None = None,
+        limit: int | None = None,
+        offset: int | None = None,
+    ) -> list[DeviceResponse]:
+        """Matches sorted by device_id. No limit and no offset returns all matches;
+        an offset without a limit returns DEFAULT_PAGE_SIZE devices."""
+        if limit is None and offset is not None:
+            limit = DEFAULT_PAGE_SIZE
+        return self._repository.find_devices(
+            DeviceQuery(
+                status=status,
+                device_type=device_type,
+                search=(search or "").strip() or None,
+                limit=limit,
+                offset=offset or 0,
+            )
+        )
 
     def get(self, device_id: str) -> DeviceResponse:
         return self.get_device(device_id)

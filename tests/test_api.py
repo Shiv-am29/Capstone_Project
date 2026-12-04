@@ -102,3 +102,72 @@ def test_summary_probe_and_centralized_error_responses(client: TestClient) -> No
     assert client.get("/devices/RTR-101/probe").json()["simulated"] is True
     assert client.get("/devices/RTR-101").json()["status"] == "offline"
     assert len(client.get("/alerts").json()) == 1
+
+
+def register(
+    client: TestClient,
+    device_id: str,
+    name: str,
+    device_type: str,
+    ip_address: str,
+    status: str,
+) -> None:
+    response = client.post(
+        "/devices",
+        json={
+            "device_id": device_id,
+            "name": name,
+            "device_type": device_type,
+            "ip_address": ip_address,
+            "status": status,
+        },
+    )
+    assert response.status_code == 201
+
+
+def test_list_devices_filters_and_pagination(client: TestClient) -> None:
+    register(client, "SW-101", "Cisco-Edge-Switch", "switch", "10.20.60.21", "online")
+    register(client, "RTR-103", "Office-Router", "router", "192.168.60.13", "offline")
+    register(client, "RTR-101", "Cisco-Core-Router", "router", "192.168.60.11", "online")
+    register(client, "RTR-102", "Branch-Router", "router", "192.168.60.12", "offline")
+
+    def ids(query: str) -> list[str]:
+        response = client.get(f"/devices{query}")
+        assert response.status_code == 200
+        return [device["device_id"] for device in response.json()]
+
+    assert ids("") == ["RTR-101", "RTR-102", "RTR-103", "SW-101"]
+    assert ids("?status=offline") == ["RTR-102", "RTR-103"]
+    assert ids("?device_type=switch") == ["SW-101"]
+    assert ids("?search=cisco") == ["RTR-101", "SW-101"]
+    assert ids("?search=cisco&device_type=router&status=online") == ["RTR-101"]
+    assert ids("?limit=2&offset=1") == ["RTR-102", "RTR-103"]
+    assert ids("?limit=1") == ["RTR-101"]
+    assert ids("?offset=3") == ["SW-101"]
+    assert ids("?limit=100&offset=4") == []
+    assert client.get("/devices?limit=1").json() == [
+        {
+            "device_id": "RTR-101",
+            "name": "Cisco-Core-Router",
+            "device_type": "router",
+            "ip_address": "192.168.60.11",
+            "status": "online",
+        }
+    ]
+
+
+def test_list_devices_rejects_invalid_query_values(client: TestClient) -> None:
+    for query in (
+        "limit=0",
+        "limit=101",
+        "offset=-1",
+        "limit=abc",
+        "status=unknown",
+        "device_type=firewall",
+        "search=" + "x" * 101,
+    ):
+        response = client.get(
+            f"/devices?{query}", headers={"X-Request-ID": "lab-trace-422"}
+        )
+        assert response.status_code == 422, query
+        assert response.headers["X-Request-ID"] == "lab-trace-422"

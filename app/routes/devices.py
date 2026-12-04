@@ -1,16 +1,19 @@
 from typing import Annotated
 
 import structlog
-from fastapi import APIRouter, Depends, status
+from fastapi import APIRouter, Depends, Query, status
 from fastapi.concurrency import run_in_threadpool
 
+from app.config import DEFAULT_PAGE_SIZE, MAX_PAGE_SIZE
 from app.dependencies import get_device_service
 from app.models import (
     AlertResponse,
     DeviceCreate,
     DeviceProbeResponse,
     DeviceResponse,
+    DeviceStatus,
     DeviceSummary,
+    DeviceType,
     StatusUpdate,
 )
 from app.services.device_service import DeviceService
@@ -33,8 +36,54 @@ def register_device(device: DeviceCreate, service: ServiceDep) -> DeviceResponse
 
 
 @router.get("/devices", response_model=list[DeviceResponse])
-def list_devices(service: ServiceDep) -> list[DeviceResponse]:
-    return service.list_devices()
+def list_devices(
+    service: ServiceDep,
+    device_status: Annotated[
+        DeviceStatus | None,
+        Query(alias="status", description="Only devices with this status."),
+    ] = None,
+    device_type: Annotated[
+        DeviceType | None, Query(description="Only devices of this type.")
+    ] = None,
+    search: Annotated[
+        str | None,
+        Query(
+            max_length=100,
+            description=(
+                "Case-insensitive text to find in the device name, "
+                "device ID or IP address."
+            ),
+        ),
+    ] = None,
+    limit: Annotated[
+        int | None,
+        Query(
+            ge=1,
+            le=MAX_PAGE_SIZE,
+            description=(
+                f"Maximum devices to return (1-{MAX_PAGE_SIZE}). "
+                "Without limit and offset, all matches are returned."
+            ),
+        ),
+    ] = None,
+    offset: Annotated[
+        int | None,
+        Query(
+            ge=0,
+            description=(
+                "Matching devices to skip, in device_id order. "
+                f"Without limit, {DEFAULT_PAGE_SIZE} devices are returned."
+            ),
+        ),
+    ] = None,
+) -> list[DeviceResponse]:
+    return service.list_devices(
+        status=device_status,
+        device_type=device_type,
+        search=search,
+        limit=limit,
+        offset=offset,
+    )
 
 
 @router.get("/devices/summary", response_model=DeviceSummary)

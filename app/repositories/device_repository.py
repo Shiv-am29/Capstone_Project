@@ -1,5 +1,5 @@
 from app.models import AlertResponse, DeviceCreate, DeviceResponse, DeviceStatus
-from app.repositories.contracts import DeviceRepository
+from app.repositories.contracts import DeviceQuery, DeviceRepository
 
 
 class InMemoryDeviceRepository:
@@ -14,6 +14,25 @@ class InMemoryDeviceRepository:
 
     def list_devices(self) -> list[DeviceResponse]:
         return [device.model_copy(deep=True) for device in self._devices.values()]
+
+    def find_devices(self, query: DeviceQuery) -> list[DeviceResponse]:
+        needle = query.search.lower() if query.search else None
+        matches = [
+            device
+            for device in self._devices.values()
+            if (query.status is None or device.status == query.status)
+            and (query.device_type is None or device.device_type == query.device_type)
+            and (
+                needle is None
+                or any(
+                    needle in value.lower()
+                    for value in (device.name, device.device_id, device.ip_address)
+                )
+            )
+        ]
+        matches.sort(key=lambda device: device.device_id)
+        end = None if query.limit is None else query.offset + query.limit
+        return [device.model_copy(deep=True) for device in matches[query.offset : end]]
 
     def get_device(self, device_id: str) -> DeviceResponse | None:
         device = self._devices.get(device_id)
