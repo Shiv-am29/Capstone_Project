@@ -1,5 +1,6 @@
 import { useCallback, useEffect, useState } from 'react'
-import { ApiError, fetchDevices } from '../api'
+import { fetchDevices } from '../api'
+import { describeError } from '../errors'
 import { NO_FILTERS, hasActiveFilters } from '../filters'
 import type { Device, DeviceFilters } from '../types'
 
@@ -9,17 +10,6 @@ interface Outcome {
   key: string
   devices: Device[] | null
   error: string | null
-}
-
-function describeError(error: unknown): string {
-  // A network failure, or the Vite proxy answering 5xx when FastAPI is down.
-  if (error instanceof TypeError || (error instanceof ApiError && error.status >= 500)) {
-    return 'Could not reach the NetPulse API. Make sure the FastAPI server is running, then try again.'
-  }
-  if (error instanceof ApiError) {
-    return `The NetPulse API responded with HTTP ${error.status}.`
-  }
-  return 'The NetPulse API returned data the dashboard cannot read.'
 }
 
 function requestKey(version: number, filters: DeviceFilters): string {

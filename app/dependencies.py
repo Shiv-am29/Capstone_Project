@@ -2,7 +2,9 @@ from fastapi import Depends
 from sqlalchemy.orm import Session
 
 from app.db.database import get_session
+from app.repositories.analytics_repository import SQLAlchemyAnalyticsRepository
 from app.repositories.sqlalchemy_device_repository import SQLAlchemyDeviceRepository
+from app.services.analytics_service import AnalyticsService
 from app.services.device_service import DeviceService
 
 
@@ -11,3 +13,10 @@ def get_device_service(
 ) -> DeviceService:
     """One session, repository and service per request."""
     return DeviceService(SQLAlchemyDeviceRepository(session))
+
+
+def get_analytics_service(
+    session: Session = Depends(get_session, scope="function"),
+) -> AnalyticsService:
+    """Read-only analytics on the request's session."""
+    return AnalyticsService(SQLAlchemyAnalyticsRepository(session))

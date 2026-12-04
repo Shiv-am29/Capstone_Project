@@ -34,3 +34,47 @@ export interface DeviceSummary {
   online: number
   offline: number
 }
+
+// GET /analytics/devices: every number is computed by the database.
+export interface TypeBreakdown {
+  device_type: string
+  total: number
+  online: number
+  offline: number
+}
+
+export interface DeviceCounts {
+  total: number
+  online: number
+  offline: number
+  offline_without_alerts: number
+  needing_attention: number
+  by_type: TypeBreakdown[]
+}
+
+export interface DeviceAlertCount {
+  device_id: string
+  device_name: string
+  alert_count: number
+}
+
+export interface LatestAlert {
+  id: number
+  device_id: string
+  device_name: string
+  message: string
+  timestamp: string // ISO 8601, UTC
+}
+
+export interface AlertAnalytics {
+  total: number
+  devices_without_alerts: number
+  per_device: DeviceAlertCount[]
+  repeated_devices: DeviceAlertCount[]
+  latest: LatestAlert[]
+}
+
+export interface DeviceAnalytics {
+  devices: DeviceCounts
+  alerts: AlertAnalytics
+}

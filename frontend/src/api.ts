@@ -1,7 +1,16 @@
 import { NO_FILTERS } from './filters'
-import type { Device, DeviceFilters, NewDevice } from './types'
+import type {
+  Device,
+  DeviceAlertCount,
+  DeviceAnalytics,
+  DeviceFilters,
+  LatestAlert,
+  NewDevice,
+  TypeBreakdown,
+} from './types'
 
 const DEVICES_URL = '/devices'
+const ANALYTICS_URL = '/analytics/devices'
 
 export interface FieldProblem {
   field: string
@@ -107,4 +116,82 @@ export async function createDevice(device: NewDevice, signal?: AbortSignal): Pro
     throw new Error(`POST ${DEVICES_URL} returned an unexpected payload`)
   }
   return created
+}
+
+function isRecord(value: unknown): value is Record<string, unknown> {
+  return typeof value === 'object' && value !== null
+}
+
+function isCount(value: unknown): value is number {
+  return typeof value === 'number' && Number.isInteger(value) && value >= 0
+}
+
+function isListOf<T>(value: unknown, guard: (item: unknown) => item is T): value is T[] {
+  return Array.isArray(value) && value.every(guard)
+}
+
+function isTypeBreakdown(value: unknown): value is TypeBreakdown {
+  return (
+    isRecord(value) &&
+    typeof value.device_type === 'string' &&
+    isCount(value.total) &&
+    isCount(value.online) &&
+    isCount(value.offline)
+  )
+}
+
+function isDeviceAlertCount(value: unknown): value is DeviceAlertCount {
+  return (
+    isRecord(value) &&
+    typeof value.device_id === 'string' &&
+    typeof value.device_name === 'string' &&
+    isCount(value.alert_count)
+  )
+}
+
+function isLatestAlert(value: unknown): value is LatestAlert {
+  return (
+    isRecord(value) &&
+    isCount(value.id) &&
+    typeof value.device_id === 'string' &&
+    typeof value.device_name === 'string' &&
+    typeof value.message === 'string' &&
+    typeof value.timestamp === 'string'
+  )
+}
+
+function isDeviceAnalytics(value: unknown): value is DeviceAnalytics {
+  if (!isRecord(value)) return false
+  const { devices, alerts } = value
+  if (!isRecord(devices) || !isRecord(alerts)) return false
+  return (
+    isCount(devices.total) &&
+    isCount(devices.online) &&
+    isCount(devices.offline) &&
+    isCount(devices.offline_without_alerts) &&
+    isCount(devices.needing_attention) &&
+    isListOf(devices.by_type, isTypeBreakdown) &&
+    isCount(alerts.total) &&
+    isCount(alerts.devices_without_alerts) &&
+    isListOf(alerts.per_device, isDeviceAlertCount) &&
+    isListOf(alerts.repeated_devices, isDeviceAlertCount) &&
+    isListOf(alerts.latest, isLatestAlert)
+  )
+}
+
+// GET /analytics/devices: read-only device and alert analytics computed by the database.
+export async function fetchDeviceAnalytics(signal?: AbortSignal): Promise<DeviceAnalytics> {
+  const response = await fetch(ANALYTICS_URL, {
+    headers: { Accept: 'application/json' },
+    signal,
+  })
+  if (!response.ok) {
+    throw await readApiError(response, `GET ${ANALYTICS_URL} failed with HTTP ${response.status}`)
+  }
+
+  const data: unknown = await response.json()
+  if (!isDeviceAnalytics(data)) {
+    throw new Error(`GET ${ANALYTICS_URL} returned an unexpected payload`)
+  }
+  return data
 }

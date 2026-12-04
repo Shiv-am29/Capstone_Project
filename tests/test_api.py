@@ -16,10 +16,11 @@ NEW_DEVICE = {
 }
 
 
-def test_health_and_openapi_expose_eight_operations(client: TestClient) -> None:
+def test_health_and_openapi_expose_nine_operations(client: TestClient) -> None:
     assert client.get("/health").json() == {"status": "ok"}
     paths = client.get("/openapi.json").json()["paths"]
-    assert sum(len(operations) for operations in paths.values()) == 8
+    assert sum(len(operations) for operations in paths.values()) == 9
+    assert list(paths["/analytics/devices"]) == ["get"]
 
 
 def test_device_lifecycle_and_offline_alert(client: TestClient) -> None:

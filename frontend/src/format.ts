@@ -8,3 +8,14 @@ export function deviceCount(shown: number, total: number | null, filtered: boole
   const noun = (showTotal ? total : shown) === 1 ? 'device' : 'devices'
   return showTotal ? `${shown} of ${total} ${noun}` : `${shown} ${noun}`
 }
+
+// The browser's own date and time format, for example "12/4/2026, 4:32:30 AM".
+export function formatTimestamp(iso: string): string {
+  const date = new Date(iso)
+  return Number.isNaN(date.getTime()) ? iso : date.toLocaleString()
+}
+
+// The share of `part` in `whole` as a percentage; 0 when `whole` is 0.
+export function percentOf(part: number, whole: number): number {
+  return whole === 0 ? 0 : (part / whole) * 100
+}

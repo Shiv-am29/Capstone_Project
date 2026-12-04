@@ -8,6 +8,7 @@ from fastapi.responses import JSONResponse
 from app.db.database import init_db
 from app.logging_config import configure_logging
 from app.middleware.request_id import request_id_middleware
+from app.routes.analytics import router as analytics_router
 from app.routes.devices import router
 from app.services.device_service import (
     DeviceAlreadyExistsError,
@@ -57,6 +58,7 @@ def create_app() -> FastAPI:
 
     app.middleware("http")(request_id_middleware)
     app.include_router(router)
+    app.include_router(analytics_router)
     return app
 
 

@@ -41,3 +41,8 @@ def init_db(bind: Engine = engine) -> None:
     from app.db import models  # noqa: F401  (register tables on Base.metadata)
 
     Base.metadata.create_all(bind=bind)
+    # create_all skips tables that already exist, so add indexes introduced later to
+    # an existing database. No rows are read or changed.
+    for table in Base.metadata.sorted_tables:
+        for index in table.indexes:
+            index.create(bind=bind, checkfirst=True)

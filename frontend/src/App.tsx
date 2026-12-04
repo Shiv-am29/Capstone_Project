@@ -1,12 +1,14 @@
 import { useCallback, useRef, useState } from 'react'
 import './App.css'
 import { AddDeviceDialog } from './components/AddDeviceDialog'
+import { AnalyticsSection } from './components/AnalyticsSection'
 import { DeviceTable } from './components/DeviceTable'
 import { FilterBar } from './components/FilterBar'
 import { Notice } from './components/Notice'
 import { SummaryCards } from './components/SummaryCards'
 import { deviceCount } from './format'
 import { NO_FILTERS, hasActiveFilters } from './filters'
+import { useAnalytics } from './hooks/useAnalytics'
 import { useDebouncedValue } from './hooks/useDebouncedValue'
 import { useDevices } from './hooks/useDevices'
 import { summarizeDevices } from './summary'
@@ -22,6 +24,7 @@ export default function App() {
   const filtered = hasActiveFilters(applied)
 
   const { inventory, devices, error, loading, reload } = useDevices(applied)
+  const analytics = useAnalytics()
   const [adding, setAdding] = useState(false)
   const [notice, setNotice] = useState<string | null>(null)
   const searchRef = useRef<HTMLInputElement>(null)
@@ -38,6 +41,7 @@ export default function App() {
     setAdding(false)
     setNotice(`Added ${device.name} (${device.device_id}).`)
     reload() // refreshes the inventory table and the summary cards
+    analytics.reload() // and the analytics, which count the new device
   }
 
   return (
@@ -62,6 +66,13 @@ export default function App() {
 
       <main>
         <SummaryCards summary={summary} />
+
+        <AnalyticsSection
+          analytics={analytics.analytics}
+          loading={analytics.loading}
+          error={analytics.error}
+          onRetry={analytics.reload}
+        />
 
         <section className="panel" aria-labelledby="inventory-title" aria-busy={loading}>
           <div className="panel__header">
