@@ -106,7 +106,12 @@ def main() -> None:
     init_db()  # creates missing tables only; existing data is untouched
 
     with contextmanager(get_session)() as session:  # one commit, rollback on error
-        database_file = session.execute(text("PRAGMA database_list")).one().file
+        # On a new database SQLite also lists a "temp" schema, so pick the main file.
+        database_file = next(
+            row.file
+            for row in session.execute(text("PRAGMA database_list"))
+            if row.name == "main"
+        )
         print(f"Seeding demo devices into {database_file}")
         result = seed_devices(DeviceService(SQLAlchemyDeviceRepository(session)))
 

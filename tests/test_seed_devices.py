@@ -1,5 +1,11 @@
+from pathlib import Path
+
+import pytest
+from sqlalchemy import create_engine
 from sqlalchemy.orm import Session, sessionmaker
 
+import scripts.seed_devices as seed_script
+from app.db.database import init_db, session_dependency
 from app.models import AlertResponse, DeviceCreate, DeviceResponse
 from app.repositories.sqlalchemy_device_repository import SQLAlchemyDeviceRepository
 from app.services.device_service import DeviceService
@@ -87,3 +93,26 @@ def test_seed_skips_devices_already_present_by_name_or_ip_address(
     assert len(devices) == 15
     assert devices["LEGACY-1"].model_dump() == by_name.model_dump()
     assert devices["LEGACY-2"].model_dump() == by_ip.model_dump()
+
+
+def test_main_seeds_a_brand_new_database(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
+) -> None:
+    # The first run of a new install: neither the file nor its tables exist yet.
+    database = tmp_path / "fresh.db"
+    fresh = create_engine(f"sqlite:///{database}")
+    monkeypatch.setattr(seed_script, "configure_logging", lambda level: None)
+    monkeypatch.setattr(seed_script, "init_db", lambda: init_db(fresh))
+    monkeypatch.setattr(
+        seed_script, "get_session", session_dependency(lambda: Session(fresh))
+    )
+
+    seed_script.main()
+    first = capsys.readouterr().out
+    seed_script.main()
+    second = capsys.readouterr().out
+    fresh.dispose()
+
+    assert f"Seeding demo devices into {database}" in first
+    assert "Done: 15 inserted, 0 skipped." in first
+    assert "Done: 0 inserted, 15 skipped." in second
