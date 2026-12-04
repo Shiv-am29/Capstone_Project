@@ -27,6 +27,32 @@ then list alerts. Exactly one alert is recorded for the online-to-offline
 transition. Re-registering an existing ID returns HTTP 409. Data stays in
 `netpulse.db` across restarts; delete that file to start from an empty database.
 
+## Registering devices
+
+`POST /devices` registers a device. All four fields are required; `status` is
+optional and defaults to `online`:
+
+| Field         | Rule                                                                      |
+| ------------- | ------------------------------------------------------------------------- |
+| `device_id`   | text, at least 1 character; chosen by the caller and unique               |
+| `name`        | text, at least 1 character                                                |
+| `device_type` | `router`, `switch` or `server`                                            |
+| `ip_address`  | a valid IPv4 address, for example `192.168.80.10`                         |
+| `status`      | `online` (default) or `offline`                                           |
+
+Text is trimmed before it is checked and stored, so a blank or whitespace-only
+`device_id` or `name` is rejected. Responses: **201** with the stored device,
+**409** `{"detail": "Device 'RTR-106' already exists."}` for a duplicate
+`device_id` (also when two requests register the same ID at the same moment, which
+the database settles), and **422** with one entry per invalid field. Duplicate names
+and IP addresses are allowed. Avoid `/` in a `device_id`: such a device is stored
+but cannot be reached through `GET /devices/{device_id}`.
+
+```bash
+curl -i -X POST "http://127.0.0.1:8000/devices" -H "Content-Type: application/json" \
+  -d '{"device_id":"RTR-106","name":"Chennai-Edge-Router","device_type":"router","ip_address":"192.168.80.10"}'
+```
+
 ## Filtering and paging devices
 
 `GET /devices` returns a JSON list of devices sorted by `device_id`. All query
@@ -71,11 +97,26 @@ offline, so (as with `POST /devices`) they raise no alert.
 
 ## React dashboard
 
-`frontend/` is a React + TypeScript + Vite app. It fetches `GET /devices` when the
-page loads and shows Total, Online and Offline device cards, calculated from the
-returned records, above a device inventory table (ID, name, type, IP address,
-status). It has loading, empty and error states (with a "Try again" button). Device
-IDs are shown exactly as the API returns them, so any string ID works.
+`frontend/` is a React + TypeScript + Vite app that talks to the API over HTTP.
+
+- **Inventory and summary.** It loads `GET /devices` when the page opens and shows
+  Total, Online and Offline device cards above the device inventory table (ID,
+  name, type, IP address, status), with loading, empty and error states (and a
+  "Try again" button). The cards always count the whole inventory. Device IDs are
+  shown exactly as the API returns them, so any string ID works.
+- **Add Device.** The button in the header opens a form with the four required
+  fields (device ID, name, type, IPv4 address). It checks them before sending
+  `POST /devices`, shows a busy state while the request runs, and reports a
+  duplicate ID, invalid field values and network or server errors next to the
+  fields or in the form. On success the form closes, a confirmation appears, and
+  the table and cards reload.
+- **Search and filters.** Above the table, a search box (name, ID or IP address)
+  and Status and Device Type selects are sent to `GET /devices` as the `search`,
+  `status` and `device_type` query parameters, so the backend does the filtering.
+  They combine, typing is sent after a short pause, and **Clear Filters** restores
+  the full inventory. The count shows "N of M devices" while a filter is active,
+  and a message appears when nothing matches. The previous rows stay (dimmed) while
+  new results load.
 
 Run FastAPI first (see above), then in a second terminal:
 
@@ -86,15 +127,17 @@ npm run build   # type-checks and builds
 npm run dev     # http://localhost:5173/
 ```
 
-The Vite dev and preview servers proxy `/devices` to FastAPI at
-`http://127.0.0.1:8000` (`frontend/vite.config.ts`), so the browser calls
-`GET /devices` on the Vite origin and no CORS configuration is needed. In
+The Vite dev and preview servers proxy `/devices` (including `POST` and the query
+strings above) to FastAPI at `http://127.0.0.1:8000` (`frontend/vite.config.ts`), so
+the browser calls the API on the Vite origin and no CORS configuration is needed. In
 development, React StrictMode runs the load effect twice; the first request is
 cancelled and the second returns HTTP 200.
 
-![NetPulse React dashboard](dashboard.png)
+![NetPulse React dashboard with Add Device, search and filters](dashboard.png)
 
-Interactive search, filters and pagination in the UI are not implemented yet.
+![The Add Device form](add-device-form.png)
+
+Pagination controls and status editing are not part of the UI.
 
 Run the async waiting demonstration from the project root:
 
@@ -193,7 +236,8 @@ the dashboard.
   (including the default page size) and status-transition rules without HTTP or
   storage details.
 - **Repository** (`app/repositories`) implements the `DeviceRepository` contract.
-  `find_devices(DeviceQuery)` filters, sorts and pages devices.
+  `find_devices(DeviceQuery)` filters, sorts and pages devices, and `add_device`
+  raises `DuplicateDeviceError` for a taken ID (which the service reports as 409).
   `SQLAlchemyDeviceRepository` is used by the app; `InMemoryDeviceRepository`
   remains as a second implementation of the same contract.
 - **Database** (`app/db`) holds the engine, ORM models and the `get_session()`

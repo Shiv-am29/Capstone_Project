@@ -10,6 +10,8 @@ DeviceStatus = Literal["online", "offline"]
 
 class DeviceCreate(BaseModel):
     model_config = ConfigDict(
+        # Blank or padded text must not become a device ID, name or address.
+        str_strip_whitespace=True,
         json_schema_extra={
             "examples": [
                 {
@@ -20,7 +22,7 @@ class DeviceCreate(BaseModel):
                     "status": "online",
                 }
             ]
-        }
+        },
     )
 
     device_id: str = Field(min_length=1)
@@ -40,7 +42,8 @@ class DeviceCreate(BaseModel):
 
 
 class DeviceResponse(DeviceCreate):
-    pass
+    # Stored records are returned exactly as saved; only new input is trimmed.
+    model_config = ConfigDict(str_strip_whitespace=False)
 
 
 class DeviceSummary(BaseModel):

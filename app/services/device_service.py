@@ -10,7 +10,11 @@ from app.models import (
     DeviceSummary,
     DeviceType,
 )
-from app.repositories.contracts import DeviceQuery, DeviceRepository
+from app.repositories.contracts import (
+    DeviceQuery,
+    DeviceRepository,
+    DuplicateDeviceError,
+)
 
 logger = structlog.get_logger("netpulse.services")
 
@@ -30,7 +34,11 @@ class DeviceService:
     def register(self, device: DeviceCreate) -> DeviceResponse:
         if self._repository.get_device(device.device_id) is not None:
             raise DeviceAlreadyExistsError(device.device_id)
-        registered = self._repository.add_device(device)
+        try:
+            registered = self._repository.add_device(device)
+        except DuplicateDeviceError:
+            # A concurrent request registered the same ID after the check above.
+            raise DeviceAlreadyExistsError(device.device_id) from None
         logger.info("device_registered", device_id=registered.device_id)
         return registered
 

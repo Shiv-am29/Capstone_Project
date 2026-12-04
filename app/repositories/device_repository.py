@@ -1,5 +1,9 @@
 from app.models import AlertResponse, DeviceCreate, DeviceResponse, DeviceStatus
-from app.repositories.contracts import DeviceQuery, DeviceRepository
+from app.repositories.contracts import (
+    DeviceQuery,
+    DeviceRepository,
+    DuplicateDeviceError,
+)
 
 
 class InMemoryDeviceRepository:
@@ -8,6 +12,8 @@ class InMemoryDeviceRepository:
         self._alerts: list[AlertResponse] = []
 
     def add_device(self, device: DeviceCreate) -> DeviceResponse:
+        if device.device_id in self._devices:
+            raise DuplicateDeviceError(device.device_id)
         stored = DeviceResponse.model_validate(device.model_dump())
         self._devices[stored.device_id] = stored
         return stored.model_copy(deep=True)

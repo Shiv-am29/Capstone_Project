@@ -1,11 +1,12 @@
 from datetime import timezone
 
 from sqlalchemy import literal_column, or_, select
+from sqlalchemy.exc import IntegrityError
 from sqlalchemy.orm import Session
 
 from app.db.models import AlertRow, DeviceRow
 from app.models import AlertResponse, DeviceCreate, DeviceResponse, DeviceStatus
-from app.repositories.contracts import DeviceQuery
+from app.repositories.contracts import DeviceQuery, DuplicateDeviceError
 
 
 def _to_device(row: DeviceRow) -> DeviceResponse:
@@ -37,7 +38,12 @@ class SQLAlchemyDeviceRepository:
     def add_device(self, device: DeviceCreate) -> DeviceResponse:
         row = DeviceRow(**device.model_dump())
         self._session.add(row)
-        self._session.flush()
+        try:
+            self._session.flush()
+        except IntegrityError as exc:
+            # The ID is the only constraint a valid device can violate: another
+            # request stored the same ID after the service checked for it.
+            raise DuplicateDeviceError(device.device_id) from exc
         return _to_device(row)
 
     def list_devices(self) -> list[DeviceResponse]:

@@ -1,4 +1,19 @@
+import pytest
+from fastapi import Depends, FastAPI
 from fastapi.testclient import TestClient
+from sqlalchemy.orm import Session
+
+from app.db.database import get_session
+from app.dependencies import get_device_service
+from app.repositories.sqlalchemy_device_repository import SQLAlchemyDeviceRepository
+from app.services.device_service import DeviceService
+
+NEW_DEVICE = {
+    "device_id": "RTR-106",
+    "name": "Chennai-Edge-Router",
+    "device_type": "router",
+    "ip_address": "192.168.80.10",
+}
 
 
 def test_health_and_openapi_expose_eight_operations(client: TestClient) -> None:
@@ -128,7 +143,9 @@ def register(
 def test_list_devices_filters_and_pagination(client: TestClient) -> None:
     register(client, "SW-101", "Cisco-Edge-Switch", "switch", "10.20.60.21", "online")
     register(client, "RTR-103", "Office-Router", "router", "192.168.60.13", "offline")
-    register(client, "RTR-101", "Cisco-Core-Router", "router", "192.168.60.11", "online")
+    register(
+        client, "RTR-101", "Cisco-Core-Router", "router", "192.168.60.11", "online"
+    )
     register(client, "RTR-102", "Branch-Router", "router", "192.168.60.12", "offline")
 
     def ids(query: str) -> list[str]:
@@ -171,3 +188,114 @@ def test_list_devices_rejects_invalid_query_values(client: TestClient) -> None:
         )
         assert response.status_code == 422, query
         assert response.headers["X-Request-ID"] == "lab-trace-422"
+
+
+def test_search_without_matches_returns_an_empty_list(client: TestClient) -> None:
+    register(
+        client, "RTR-101", "Chennai-Core-Router", "router", "10.250.101.1", "online"
+    )
+
+    response = client.get("/devices?search=NoSuchDevice")
+
+    assert response.status_code == 200
+    assert response.json() == []
+    assert [d["device_id"] for d in client.get("/devices?search=chennai").json()] == [
+        "RTR-101"
+    ]
+
+
+def test_register_device_trims_text_and_defaults_status(client: TestClient) -> None:
+    padded = {
+        "device_id": " RTR-106 ",
+        "name": "  Chennai-Edge-Router ",
+        "device_type": "router",
+        "ip_address": " 192.168.80.10 ",
+    }
+
+    response = client.post("/devices", json=padded)
+
+    assert response.status_code == 201
+    assert response.json() == {**NEW_DEVICE, "status": "online"}
+    # Stored without padding, so the ID works in the device URL as well.
+    assert client.get("/devices/RTR-106").json() == response.json()
+    assert client.get("/devices").json() == [response.json()]
+
+
+@pytest.mark.parametrize(
+    ("field", "value"),
+    [
+        ("device_id", None),
+        ("name", None),
+        ("device_type", None),
+        ("ip_address", None),
+        ("device_id", ""),
+        ("device_id", "   "),
+        ("name", ""),
+        ("name", "   "),
+        ("device_type", "firewall"),
+        ("device_type", "Router"),
+        ("ip_address", ""),
+        ("ip_address", "not-an-ip"),
+        ("ip_address", "192.168.1"),
+        ("ip_address", "999.1.1.1"),
+        ("status", "degraded"),
+    ],
+)
+def test_register_device_rejects_invalid_input(
+    client: TestClient, field: str, value: str | None
+) -> None:
+    payload = {**NEW_DEVICE, field: value}
+    if value is None:
+        del payload[field]
+
+    response = client.post("/devices", json=payload)
+
+    assert response.status_code == 422
+    assert [error["loc"][-1] for error in response.json()["detail"]] == [field]
+    assert client.get("/devices").json() == []
+
+
+def test_duplicate_registration_leaves_the_stored_device_unchanged(
+    client: TestClient,
+) -> None:
+    assert client.post("/devices", json=NEW_DEVICE).status_code == 201
+
+    response = client.post("/devices", json={**NEW_DEVICE, "name": "Other Router"})
+
+    assert response.status_code == 409
+    assert response.json() == {"detail": "Device 'RTR-106' already exists."}
+    assert client.get("/devices/RTR-106").json()["name"] == "Chennai-Edge-Router"
+
+
+class BlindRepository:
+    """Hides stored devices from get_device, like a request that checked just
+    before another request stored the same ID."""
+
+    def __init__(self, repository: SQLAlchemyDeviceRepository) -> None:
+        self._repository = repository
+
+    def get_device(self, device_id: str) -> None:
+        return None
+
+    def __getattr__(self, name: str):
+        return getattr(self._repository, name)
+
+
+def test_concurrent_duplicate_registration_returns_409_not_500(
+    app: FastAPI,
+) -> None:
+    def blind_service(
+        session: Session = Depends(get_session, scope="function"),
+    ) -> DeviceService:
+        return DeviceService(BlindRepository(SQLAlchemyDeviceRepository(session)))
+
+    app.dependency_overrides[get_device_service] = blind_service
+    client = TestClient(app, raise_server_exceptions=False)
+
+    assert client.post("/devices", json=NEW_DEVICE).status_code == 201
+    response = client.post("/devices", json=NEW_DEVICE)
+
+    assert response.status_code == 409
+    assert response.json() == {"detail": "Device 'RTR-106' already exists."}
+    app.dependency_overrides.pop(get_device_service)
+    assert len(client.get("/devices").json()) == 1

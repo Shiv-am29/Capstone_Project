@@ -25,8 +25,14 @@ class DeviceQuery:
     offset: int = 0
 
 
+class DuplicateDeviceError(Exception):
+    """add_device found a stored device with the same ID."""
+
+
 class DeviceRepository(Protocol):
-    def add_device(self, device: DeviceCreate) -> DeviceResponse: ...
+    def add_device(self, device: DeviceCreate) -> DeviceResponse:
+        """Store a new device; raise DuplicateDeviceError if its ID is taken."""
+        ...
 
     def list_devices(self) -> list[DeviceResponse]: ...
 

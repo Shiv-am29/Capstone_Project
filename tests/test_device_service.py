@@ -2,9 +2,11 @@ import asyncio
 from collections.abc import Iterator
 
 import pytest
+from sqlalchemy.orm import Session, sessionmaker
 
 from app.config import DEFAULT_PAGE_SIZE
 from app.models import DeviceCreate
+from app.repositories.contracts import DuplicateDeviceError
 from app.repositories.device_repository import InMemoryDeviceRepository
 from app.repositories.sqlalchemy_device_repository import SQLAlchemyDeviceRepository
 from app.services.device_service import (
@@ -55,6 +57,29 @@ def test_duplicate_registration_raises_error(service: DeviceService) -> None:
 
     with pytest.raises(DeviceAlreadyExistsError):
         service.register(device())
+
+
+def test_in_memory_repository_rejects_a_taken_id_without_overwriting() -> None:
+    repository = InMemoryDeviceRepository()
+    repository.add_device(device())
+
+    with pytest.raises(DuplicateDeviceError):
+        repository.add_device(device(name="Other Router"))
+
+    stored = repository.get_device("RTR-101")
+    assert stored is not None and stored.name == "Branch Router"
+
+
+def test_sqlalchemy_repository_reports_an_id_stored_by_another_session(
+    session_factory: sessionmaker[Session],
+) -> None:
+    """The database, not the service's pre-check, is the last line of defence."""
+    with session_factory() as first, session_factory() as second:
+        SQLAlchemyDeviceRepository(first).add_device(device())
+        first.commit()
+
+        with pytest.raises(DuplicateDeviceError):
+            SQLAlchemyDeviceRepository(second).add_device(device(name="Other Router"))
 
 
 def test_missing_device_raises_error(service: DeviceService) -> None:
@@ -170,7 +195,9 @@ def test_list_devices_pagination_and_default_page_size(
     for number in range(1, total + 1):
         service.register(
             device(
-                f"D-{number:03d}", name=f"Device {number}", ip_address=f"10.0.0.{number}"
+                f"D-{number:03d}",
+                name=f"Device {number}",
+                ip_address=f"10.0.0.{number}",
             )
         )
     ids = [f"D-{number:03d}" for number in range(1, total + 1)]
