@@ -4,6 +4,9 @@ import { isAbortError } from '../errors'
 import { capitalize } from '../format'
 import { DEVICE_TYPES, type Device } from '../types'
 import { isDeviceType, parseDevice, type FieldErrors, type FormValues } from '../validation'
+import { LuChevronDown, LuCircleAlert, LuPlus, LuServer, LuX } from 'react-icons/lu'
+import { Spinner } from './ui/Spinner'
+import { FIELD_CLASSES, LABEL_CLASSES, buttonClasses } from './ui/styles'
 
 const FIELD_ORDER: (keyof FormValues)[] = ['device_id', 'name', 'device_type', 'ip_address']
 const EMPTY_VALUES: FormValues = { device_id: '', name: '', device_type: '', ip_address: '' }
@@ -65,10 +68,13 @@ interface FieldProps {
 function Field({ id, label, hint, error, children }: FieldProps) {
   const messageId = `${id}-message`
   return (
-    <div className="field">
-      <label htmlFor={id}>{label}</label>
+    <div className="space-y-1.5">
+      <label htmlFor={id} className={LABEL_CLASSES}>
+        {label}
+      </label>
       {children(messageId)}
-      <p id={messageId} className={error ? 'field__error' : 'field__hint'}>
+      <p id={messageId} className={`flex items-start gap-1.5 text-xs ${error ? 'text-rose-300' : 'text-slate-300'}`}>
+        {error && <LuCircleAlert className="mt-0.5 size-3.5 shrink-0" />}
         {error ?? hint}
       </p>
     </div>
@@ -174,7 +180,7 @@ export function AddDeviceDialog({ onClose, onAdded, onForbidden }: AddDeviceDial
   return (
     <dialog
       ref={dialogRef}
-      className="dialog"
+      className="m-auto w-[min(32rem,calc(100vw-2rem))] overflow-visible bg-transparent p-0 text-slate-100 backdrop:bg-ink-950/70 backdrop:backdrop-blur-sm open:animate-scale-in"
       aria-labelledby="add-device-title"
       aria-describedby="add-device-intro"
       onClose={onClose}
@@ -186,26 +192,40 @@ export function AddDeviceDialog({ onClose, onAdded, onForbidden }: AddDeviceDial
         if (event.target === event.currentTarget && !submitting) closeDialog()
       }}
     >
-      <div className="dialog__panel">
-        <div className="dialog__header">
-          <h2 id="add-device-title">Add Device</h2>
+      <div className="max-h-[calc(100dvh-2rem)] overflow-y-auto rounded-2xl border border-white/10 bg-linear-to-b from-ink-800 to-ink-900 p-6 shadow-2xl shadow-black/60 sm:p-7">
+        <div className="flex items-center justify-between gap-4">
+          <div className="flex items-center gap-3">
+            <span
+              aria-hidden="true"
+              className="grid size-10 shrink-0 place-items-center rounded-xl bg-linear-to-br from-cyan-400/25 to-indigo-400/25 text-cyan-200 ring-1 ring-white/10"
+            >
+              <LuServer className="size-5" />
+            </span>
+            <h2 id="add-device-title" className="text-xl font-semibold text-white">
+              Add Device
+            </h2>
+          </div>
           <button
             type="button"
-            className="icon-button"
+            className="grid size-9 shrink-0 place-items-center rounded-lg text-slate-300 transition duration-200 hover:bg-white/10 hover:text-white disabled:opacity-50"
             aria-label="Close"
             disabled={submitting}
             onClick={closeDialog}
           >
-            <span aria-hidden="true">×</span>
+            <LuX className="size-5" />
           </button>
         </div>
-        <p id="add-device-intro" className="dialog__intro">
+        <p id="add-device-intro" className="mt-3 text-sm text-slate-300">
           Register a network device. All fields are required.
         </p>
 
-        <form ref={formRef} className="form" noValidate aria-busy={submitting} onSubmit={handleSubmit}>
+        <form ref={formRef} className="mt-6 space-y-5" noValidate aria-busy={submitting} onSubmit={handleSubmit}>
           {formError && (
-            <div className="form__alert" role="alert">
+            <div
+              className="flex animate-slide-down items-start gap-2.5 rounded-xl border border-rose-400/30 bg-rose-500/10 px-3.5 py-3 text-sm text-rose-100"
+              role="alert"
+            >
+              <LuCircleAlert className="mt-0.5 size-4 shrink-0 text-rose-300" />
               {formError}
             </div>
           )}
@@ -215,6 +235,7 @@ export function AddDeviceDialog({ onClose, onAdded, onForbidden }: AddDeviceDial
               <input
                 id="device-id"
                 name="device_id"
+                className={FIELD_CLASSES}
                 type="text"
                 autoComplete="off"
                 spellCheck={false}
@@ -234,6 +255,7 @@ export function AddDeviceDialog({ onClose, onAdded, onForbidden }: AddDeviceDial
               <input
                 id="device-name"
                 name="name"
+                className={FIELD_CLASSES}
                 type="text"
                 autoComplete="off"
                 placeholder="Chennai-Edge-Router"
@@ -249,23 +271,27 @@ export function AddDeviceDialog({ onClose, onAdded, onForbidden }: AddDeviceDial
 
           <Field id="device-type" label="Device type" hint="Router, switch or server." error={errors.device_type}>
             {(messageId) => (
-              <select
-                id="device-type"
-                name="device_type"
-                value={values.device_type}
-                disabled={submitting}
-                aria-required="true"
-                aria-invalid={Boolean(errors.device_type)}
-                aria-describedby={messageId}
-                onChange={handleChange}
-              >
-                <option value="">Select a type</option>
-                {DEVICE_TYPES.map((type) => (
-                  <option key={type} value={type}>
-                    {capitalize(type)}
-                  </option>
-                ))}
-              </select>
+              <div className="relative">
+                <select
+                  id="device-type"
+                  name="device_type"
+                  className={`${FIELD_CLASSES} appearance-none pr-10`}
+                  value={values.device_type}
+                  disabled={submitting}
+                  aria-required="true"
+                  aria-invalid={Boolean(errors.device_type)}
+                  aria-describedby={messageId}
+                  onChange={handleChange}
+                >
+                  <option value="">Select a type</option>
+                  {DEVICE_TYPES.map((type) => (
+                    <option key={type} value={type}>
+                      {capitalize(type)}
+                    </option>
+                  ))}
+                </select>
+                <LuChevronDown className="pointer-events-none absolute right-3.5 top-1/2 size-4 -translate-y-1/2 text-slate-400" />
+              </div>
             )}
           </Field>
 
@@ -274,6 +300,7 @@ export function AddDeviceDialog({ onClose, onAdded, onForbidden }: AddDeviceDial
               <input
                 id="device-ip"
                 name="ip_address"
+                className={FIELD_CLASSES}
                 type="text"
                 inputMode="decimal"
                 autoComplete="off"
@@ -289,11 +316,12 @@ export function AddDeviceDialog({ onClose, onAdded, onForbidden }: AddDeviceDial
             )}
           </Field>
 
-          <div className="form__actions">
-            <button type="button" className="button button--secondary" disabled={submitting} onClick={closeDialog}>
+          <div className="flex flex-col-reverse gap-3 pt-2 sm:flex-row sm:justify-end">
+            <button type="button" className={buttonClasses('secondary')} disabled={submitting} onClick={closeDialog}>
               Cancel
             </button>
-            <button type="submit" ref={submitRef} className="button button--primary" disabled={submitting}>
+            <button type="submit" ref={submitRef} className={buttonClasses('primary')} disabled={submitting}>
+              {submitting ? <Spinner /> : <LuPlus className="size-4" />}
               {submitting ? 'Adding…' : 'Add Device'}
             </button>
           </div>

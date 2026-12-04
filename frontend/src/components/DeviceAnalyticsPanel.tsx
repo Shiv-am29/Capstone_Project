@@ -1,5 +1,10 @@
+import { LuChartColumn, LuInbox } from 'react-icons/lu'
 import { capitalize, percentOf } from '../format'
 import type { DeviceCounts } from '../types'
+import { Panel } from './ui/Panel'
+import { PanelHeader } from './ui/PanelHeader'
+import { StateMessage } from './ui/StateMessage'
+import { typeIcon } from './ui/typeIcons'
 
 interface DeviceAnalyticsPanelProps {
   counts: DeviceCounts
@@ -9,45 +14,61 @@ interface DeviceAnalyticsPanelProps {
 // of that type. Every number comes from GET /analytics/devices.
 export function DeviceAnalyticsPanel({ counts }: DeviceAnalyticsPanelProps) {
   return (
-    <section className="panel" aria-labelledby="device-analytics-title">
-      <div className="panel__header">
-        <div>
-          <p className="panel__eyebrow">Device Breakdown</p>
-          <h2 id="device-analytics-title">Device Analytics</h2>
-        </div>
-      </div>
+    <Panel aria-labelledby="device-analytics-title" order={1}>
+      <PanelHeader
+        eyebrow="Device Breakdown"
+        title="Device Analytics"
+        titleId="device-analytics-title"
+        icon={<LuChartColumn className="size-5" />}
+      />
 
       {counts.total === 0 ? (
-        <p className="panel__message" role="status">
-          No devices to analyze yet. Use Add Device to register one.
-        </p>
+        <StateMessage role="status" icon={<LuInbox className="size-6 text-cyan-300" />}>
+          <p>No devices to analyze yet. Use Add Device to register one.</p>
+        </StateMessage>
       ) : (
-        <ul className="breakdown">
+        <ul className="space-y-6">
           {counts.by_type.map((row) => {
             const label = capitalize(row.device_type)
+            const TypeIcon = typeIcon(row.device_type)
             return (
-              <li className="breakdown__row" key={row.device_type}>
-                <div className="breakdown__head">
-                  <span className="breakdown__label">{label}</span>
-                  <span className="breakdown__total">{row.total}</span>
+              <li key={row.device_type}>
+                <div className="mb-2 flex items-center justify-between gap-3">
+                  <span className="flex items-center gap-2 font-medium text-slate-100">
+                    <TypeIcon className="size-4 text-cyan-300" />
+                    {label}
+                  </span>
+                  <span className="text-sm font-semibold tabular-nums text-slate-200">{row.total}</span>
                 </div>
                 <div
-                  className="bar"
+                  className="flex h-3 overflow-hidden rounded-full bg-white/10"
                   role="img"
                   aria-label={`${label}: ${row.online} online, ${row.offline} offline`}
                 >
-                  <span className="bar__online" style={{ width: `${percentOf(row.online, row.total)}%` }} />
-                  <span className="bar__offline" style={{ width: `${percentOf(row.offline, row.total)}%` }} />
+                  <span
+                    className="h-full origin-left animate-bar-grow bg-linear-to-r from-emerald-400 to-teal-300"
+                    style={{ width: `${percentOf(row.online, row.total)}%` }}
+                  />
+                  <span
+                    className="h-full origin-left animate-bar-grow bg-linear-to-r from-rose-400 to-orange-300"
+                    style={{ width: `${percentOf(row.offline, row.total)}%` }}
+                  />
                 </div>
-                <p className="breakdown__legend">
-                  <span className="legend legend--online">{row.online} online</span>
-                  <span className="legend legend--offline">{row.offline} offline</span>
+                <p className="mt-2.5 flex flex-wrap gap-x-5 gap-y-1 text-xs font-medium">
+                  <span className="inline-flex items-center gap-1.5 text-emerald-300">
+                    <span aria-hidden="true" className="size-2 rounded-full bg-emerald-400" />
+                    {row.online} online
+                  </span>
+                  <span className="inline-flex items-center gap-1.5 text-rose-300">
+                    <span aria-hidden="true" className="size-2 rounded-full bg-rose-400" />
+                    {row.offline} offline
+                  </span>
                 </p>
               </li>
             )
           })}
         </ul>
       )}
-    </section>
+    </Panel>
   )
 }

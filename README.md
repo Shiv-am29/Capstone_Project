@@ -236,8 +236,9 @@ adds nothing and makes no backup):
 on a **sign-in page**; the dashboard (and every request it makes to a protected route)
 exists only while someone is signed in.
 
-- **Sign-in.** A responsive navy, blue and cyan page with labelled username and
-  password fields, a Show/Hide toggle, a "Signing in…" state and one generic error for
+- **Sign-in.** A responsive dark page: a gradient-bordered card over a navy gradient
+  with slowly drifting glows, labelled username and password fields with icons, a
+  Show/Hide toggle, a "Signing in…" state and one generic error for
   any failure ("Invalid username or password."). It calls `POST /auth/login`, then
   `GET /auth/me`, and keeps the result in memory (see
   [Sign-in and the in-memory session](#sign-in-and-the-in-memory-session)).
@@ -301,6 +302,38 @@ secret. In
 development, React StrictMode runs the load effect twice; the first request is
 cancelled and the second returns HTTP 200.
 
+### Look and feel
+
+The interface is dark and gradient-based. It is built with [Tailwind CSS](https://tailwindcss.com)
+v4 (through the `@tailwindcss/vite` plugin; there is no hand-written component CSS) and the
+[Lucide](https://lucide.dev) icons from `react-icons` (`react-icons/lu`). Both are installed in
+`frontend/` only, and only the icons in use reach the bundle.
+
+- **Theme.** `frontend/src/index.css` holds the whole theme: the navy base colours, the
+  animations (keyframes declared in `@theme`) and a few base rules. Class names shared by
+  several components (buttons, fields, panels) are in `frontend/src/components/ui/styles.ts`,
+  next to the small building blocks (`AuroraBackground`, `Panel`, `PanelHeader`,
+  `StateMessage`, `Spinner`).
+- **Surfaces.** A deep navy gradient with three slowly drifting glows, glass-like panels with
+  hairline borders, tinted summary cards, gradient accents and a glowing primary button. The
+  glow is decoration: it is hidden from assistive technology, never takes clicks and is
+  clipped to the screen, so it cannot cause sideways scrolling.
+- **Icons.** Device types, statuses, alerts, roles and actions each have an icon. Every icon
+  sits beside a text label (or is the only content of a button that has an accessible name)
+  and is hidden from screen readers; `App.tsx` sets that once for all icons through react-icons'
+  `IconContext`.
+- **Motion.** Cards and panels fade up in a short sequence, table rows fade in, the analytics
+  bars grow, the notification and the dialog ease in, and buttons, rows and fields have hover,
+  focus and press transitions. Nothing counts up, and every entrance finishes in under a
+  second. With `prefers-reduced-motion` every animation and transition finishes at once and
+  the glow stops drifting.
+- **Readability.** One 2 px cyan focus ring (13:1 against the page) for every control. Muted
+  text is `slate-300` or brighter, because the glows behind translucent panels lower the
+  contrast of dimmer greys (this was measured on the rendered page, see Verification). The row
+  buttons are named "Mark offline *Device name*", so their visible text is the start of their
+  accessible name (WCAG 2.5.3, Label in Name). On a phone the table keeps its columns and
+  scrolls sideways inside its own focusable region.
+
 ### Sign-in and the in-memory session
 
 - **Where the token lives.** `POST /auth/login` returns a JWT. The browser keeps it in a
@@ -331,6 +364,8 @@ cancelled and the second returns HTTP 200.
 ![NetPulse React dashboard as an Admin, with device and alert analytics, Add Device, status buttons, search and filters](dashboard.png)
 
 ![The same dashboard as a Viewer: read-only, no Add Device and no Actions column](dashboard-viewer.png)
+
+![The dashboard on a 390 px wide phone: the cards and panels stack, and the table scrolls sideways inside its own region](dashboard-mobile.png)
 
 ![The Add Device form](add-device-form.png)
 
@@ -619,12 +654,20 @@ curl -i -X POST $API/devices -H "Authorization: Bearer $VIEWER_TOKEN" \
 
 | Check | Result |
 | --- | --- |
-| Backend tests | `python -m pytest -q`: **315 passed** (102 before Hands-on 9); the one warning is the existing Starlette/httpx deprecation |
-| Frontend | `npm run lint` clean, `npm run build` succeeds |
+| Backend tests | `python -m pytest -q`: **316 passed** (315 at the end of Hands-on 9, plus the first-run regression test described under Test); the one warning is the existing Starlette/httpx deprecation |
+| Frontend | `npm run lint` clean, `npm run build` succeeds (55 modules; about 83 kB of JavaScript and 9 kB of CSS, gzipped) |
 | Live API (port 8001, real `netpulse.db`) | both logins 200; no, invalid and tampered token 401; viewer `POST` and `PATCH` 403; reads 200 for both roles |
 | Admin writes | 201 / 200 only against an isolated copy of the database and in the tests; the live data was not written to |
 | Database | 20 devices and 6 alerts exactly as before (content fingerprint compared), 2 active users, `PRAGMA integrity_check` ok |
 | Browser | sign-in, wrong password, Admin and Viewer dashboards, role controls, Add Device, status change, sign-out, refresh requires sign-in, 401 and 403 handling, request cancellation on sign-out and a 390 px layout were exercised; CORS from `localhost` and `127.0.0.1` on port 5173, and a foreign origin refused |
+| End to end: API | 194 checks over real HTTP against a scratch copy of the database (sign-in, the role matrix, filters and paging, validation, special-character IDs, status changes and alerts, analytics compared with independent SQL, headers, CORS, concurrency), 6 more after a server restart, 16 for a real (not mocked) token expiry, and a 22-point audit of the JSON log (valid JSON, request IDs, route templates, and no password, hash, key or token anywhere) |
+| End to end: scripts and fresh install | 56 checks of the seed and explain scripts and the examples in a scratch copy of the project, and 40 on a clean install (key generation with owner-only permissions, reuse across restarts, a `<placeholder>` key replaced, bad settings refused at start-up, a read-only checkout, custom CORS origins). `netpulse.db`, `.env` and `backups/` were fingerprinted before and after and did not change |
+| End to end: browser | 99 tests in headless Chrome, run against both `vite dev` and the production build (`vite preview`): sign-in, both roles, filters and the stale-response race, Add Device with every failure mode, special-character IDs, status changes, a deactivated or demoted account, session and storage rules, API trouble and hostile data, keyboard and focus, axe-core (WCAG 2.2 AA and best practices) in 9 states with no findings, text contrast measured on the rendered pixels in 7 states, layouts from 320 to 1920 px and reduced motion. Also a real 60 s token expiry (idle, with a dialog open, and found by the next request) and the app calling the API directly from both allowed origins, with a foreign origin blocked |
+
+The end-to-end scripts ran in a throw-away environment outside the repository (a copy of the
+data, throw-away passwords and a scratch signing key, on other ports), so they are not part of
+the project. They found one defect, the `seed_devices.py` first-run failure described under
+Test, which is fixed.
 
 Each security control was also verified by breaking it on purpose and confirming a test
 fails; the results are in [SECURITY_ASSESSMENT.md](SECURITY_ASSESSMENT.md).
@@ -652,9 +695,18 @@ JWT), `test_config.py` (secrets, `.env`, CORS origins), `test_user_repository.py
 changes, the route matrix, OpenAPI security, headers, CORS, validation, error bodies,
 log redaction, start-up) and `test_seed_users.py` (the seed script and idempotency).
 
+`tests/test_seed_devices.py` also runs the script's `main()` against a brand-new database,
+the first run of a fresh install. The other tests start from a database that already has its
+tables, so they never did, and on a new database `python scripts/seed_devices.py` stopped
+with `MultipleResultsFound` (SQLAlchemy's check for the tables that do not exist yet also
+consults SQLite's `temp` schema, so the connection then lists two databases, not one) and
+seeded nothing until it was run a second time. It now picks the main database file.
+
 ![A passing pytest run and git diff --check](pytest-results.png)
 
 ![npm run lint and npm run build](frontend-build.png)
+
+![End-to-end results: API, scripts, fresh install, browser, expiry and direct CORS](e2e-results.png)
 
 ## Source archive
 
@@ -708,7 +760,8 @@ in the archive. `*.zip` is ignored too, so the archive itself is not committed.
   and `.env`.
 - **Scripts** (`scripts/`) hold operational tools: `seed_devices.py`,
   `seed_demo_alerts.py`, `seed_users.py` and `explain_analytics.py`.
-- **Frontend** (`frontend/`) is the React dashboard; it only talks to the API over
+- **Frontend** (`frontend/`) is the React dashboard, styled with Tailwind CSS and
+  react-icons; it only talks to the API over
   HTTP, through one API client that holds the in-memory token.
 
 The app is one deployable modular monolith: these layers run in one process and

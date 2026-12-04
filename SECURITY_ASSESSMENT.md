@@ -191,12 +191,13 @@ responses also carry `Cache-Control: no-store`.
 
 | Check | Result |
 | --- | --- |
-| Backend tests | **315 passed** (102 before Hands-on 9) with the one existing Starlette/httpx warning |
-| Frontend | `npm run lint` clean; `npm run build` succeeds (43 modules) |
+| Backend tests | **316 passed** (102 before Hands-on 9; one more test was added later for the demo-device seed script's first run on a new database, which is unrelated to security) with the one existing Starlette/httpx warning |
+| Frontend | `npm run lint` clean; `npm run build` succeeds (55 modules after the Tailwind redesign) |
 | Database | 20 devices and 6 alerts identical to the baseline (content fingerprint compared), 2 active users, `integrity_check` ok, backup taken before the change |
 | Live API, port 8001, real database | both logins 200; no token, invalid token and edited token 401; viewer `POST` and `PATCH` 403; admin passes the role check (an invalid body gives 422 and nothing is written); reads 200 for both roles |
 | Admin writes | exercised only on an isolated copy of the database (browser) and in the tests; the live data was never written to |
 | Browser (integrated browser, Vite on 5173) | wrong password and unknown user give the same message; Admin and Viewer dashboards and controls; Add Device with client-side and server validation; duplicate 409; status change records an alert; sign-out; refresh requires sign-in; a deactivated user is returned to sign-in on the next request; a demoted admin gets a 403 notice, stays signed in and the controls disappear; sign-out cancels an in-flight request; API down gives a safe message; 390 px layout without horizontal overflow; CORS from `localhost` and `127.0.0.1`; a foreign origin refused |
+| After the interface redesign (Tailwind CSS) | The browser app's security behaviour was verified again, with a 99-test headless Chrome suite on the new interface, on the dev server and on the production build: the token is only in memory (never in the page, the URL, storage or a cookie) and is sent only to the API origin; a reload and a sign-out end the session and cancel requests in flight; a 401 returns to sign-in, a 403 keeps the session and removes the controls; text from the server is never shown in the sign-in form, the status button or the data panels; hostile text in API data is rendered as text; a real 60 s token expiry ends the session, also while a dialog is open; direct calls from both allowed origins work and another origin is blocked. The redesign changed only markup and styling: no logic in `apiClient.ts`, the auth provider, the pages' behaviour or the backend |
 
 **Deliberate breakages.** Each control was broken on purpose, one at a time, in a
 scratch copy of the project, and the suite was required to fail. All 90 breakages were
