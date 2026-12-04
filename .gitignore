@@ -6,3 +6,7 @@ netpulse.db
 *.db
 backups/
 *.zip
+# Local secrets: the JWT signing key and the demo passwords. Only the placeholder file is tracked.
+.env
+.env.*
+!.env.example

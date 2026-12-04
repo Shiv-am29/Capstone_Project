@@ -1,4 +1,5 @@
-from dataclasses import dataclass
+from dataclasses import dataclass, field
+from datetime import datetime
 from typing import Protocol
 
 from app.models import (
@@ -10,6 +11,7 @@ from app.models import (
     DeviceType,
     LatestAlert,
 )
+from app.schemas import UserRole
 
 
 @dataclass(frozen=True)
@@ -88,4 +90,42 @@ class AnalyticsRepository(Protocol):
 
     def latest_alert_per_device(self, limit: int) -> list[LatestAlert]:
         """The newest alert of each device, newest first."""
+        ...
+
+
+@dataclass(frozen=True)
+class UserAccount:
+    """A stored user including the password hash.
+
+    Only the authentication service handles this type. Anything sent to a client is a
+    UserResponse, which has no hash field.
+    """
+
+    id: int
+    username: str
+    hashed_password: str = field(repr=False)
+    role: UserRole
+    is_active: bool
+    created_at: datetime
+
+
+class DuplicateUserError(Exception):
+    """add_user found a stored user with the same username."""
+
+
+class UserRepository(Protocol):
+    def get_by_username(self, username: str) -> UserAccount | None:
+        """Look up by the exact (lower-case) username."""
+        ...
+
+    def get_by_id(self, user_id: int) -> UserAccount | None: ...
+
+    def add_user(
+        self, username: str, hashed_password: str, role: UserRole
+    ) -> UserAccount:
+        """Store a new active user; raise DuplicateUserError if the name is taken."""
+        ...
+
+    def set_password_hash(self, username: str, hashed_password: str) -> bool:
+        """Replace a user's hash; False if there is no such user."""
         ...

@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useState } from 'react'
 import { fetchDeviceAnalytics } from '../api'
-import { describeError } from '../errors'
+import { describeError, isAbortError } from '../errors'
 import type { DeviceAnalytics } from '../types'
 
 // The result of one load; `key` says which load it answers, so "loading" is simply
@@ -24,7 +24,7 @@ export function useAnalytics() {
         if (!controller.signal.aborted) setOutcome({ key: version, analytics, error: null })
       })
       .catch((error: unknown) => {
-        if (!controller.signal.aborted) {
+        if (!controller.signal.aborted && !isAbortError(error)) {
           setOutcome({ key: version, analytics: null, error: describeError(error) })
         }
       })

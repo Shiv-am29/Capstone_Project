@@ -4,6 +4,7 @@ import structlog
 from fastapi import APIRouter, Depends, Query, status
 from fastapi.concurrency import run_in_threadpool
 
+from app.auth import require_admin
 from app.config import DEFAULT_PAGE_SIZE, MAX_PAGE_SIZE
 from app.dependencies import get_device_service
 from app.models import (
@@ -22,13 +23,20 @@ from app.services.probe import simulate_device_probe
 router = APIRouter()
 logger = structlog.get_logger("netpulse.routes")
 ServiceDep = Annotated[DeviceService, Depends(get_device_service)]
+ADMIN_ONLY = {403: {"description": "The signed-in user is not an admin."}}
 
 
+# Every route in this module needs a signed-in user (applied where the router is included
+# in app/main.py). Registering a device and changing its status also need the admin role.
 @router.post(
     "/devices",
     response_model=DeviceResponse,
     status_code=status.HTTP_201_CREATED,
-    responses={409: {"description": "A device with this ID already exists."}},
+    dependencies=[Depends(require_admin)],
+    responses={
+        409: {"description": "A device with this ID already exists."},
+        **ADMIN_ONLY,
+    },
 )
 def register_device(device: DeviceCreate, service: ServiceDep) -> DeviceResponse:
     logger.info("device_registration_requested", device_id=device.device_id)
@@ -116,7 +124,8 @@ async def probe_device(
 @router.patch(
     "/devices/{device_id}/status",
     response_model=DeviceResponse,
-    responses={404: {"description": "Device not found."}},
+    dependencies=[Depends(require_admin)],
+    responses={404: {"description": "Device not found."}, **ADMIN_ONLY},
 )
 def update_device_status(
     device_id: str, update: StatusUpdate, service: ServiceDep
@@ -127,8 +136,3 @@ def update_device_status(
 @router.get("/alerts", response_model=list[AlertResponse])
 def list_alerts(service: ServiceDep) -> list[AlertResponse]:
     return service.list_alerts()
-
-
-@router.get("/health")
-def health() -> dict[str, str]:
-    return {"status": "ok"}

@@ -1,11 +1,46 @@
 import ipaddress
+import unicodedata
 from datetime import datetime
-from typing import Literal
+from typing import Annotated, Literal
 
-from pydantic import BaseModel, ConfigDict, Field, field_validator
+from pydantic import (
+    AfterValidator,
+    BaseModel,
+    ConfigDict,
+    Field,
+    StringConstraints,
+    field_validator,
+)
+
+from app.config import MAX_DEVICE_ID_LENGTH, MAX_DEVICE_NAME_LENGTH
 
 DeviceType = Literal["router", "switch", "server"]
 DeviceStatus = Literal["online", "offline"]
+
+
+def _reject_control_characters(value: str) -> str:
+    if any(unicodedata.category(character) == "Cc" for character in value):
+        raise ValueError("must not contain control characters such as line breaks")
+    return value
+
+
+def _reject_slash(value: str) -> str:
+    if "/" in value:
+        raise ValueError("must not contain '/' (the device could not be fetched by URL)")
+    return value
+
+
+DeviceId = Annotated[
+    str,
+    StringConstraints(min_length=1, max_length=MAX_DEVICE_ID_LENGTH),
+    AfterValidator(_reject_control_characters),
+    AfterValidator(_reject_slash),
+]
+DeviceName = Annotated[
+    str,
+    StringConstraints(min_length=1, max_length=MAX_DEVICE_NAME_LENGTH),
+    AfterValidator(_reject_control_characters),
+]
 
 
 class DeviceCreate(BaseModel):
@@ -25,8 +60,8 @@ class DeviceCreate(BaseModel):
         },
     )
 
-    device_id: str = Field(min_length=1)
-    name: str = Field(min_length=1)
+    device_id: DeviceId
+    name: DeviceName
     device_type: DeviceType
     ip_address: str
     status: DeviceStatus = "online"
@@ -44,6 +79,11 @@ class DeviceCreate(BaseModel):
 class DeviceResponse(DeviceCreate):
     # Stored records are returned exactly as saved; only new input is trimmed.
     model_config = ConfigDict(str_strip_whitespace=False)
+
+    # The length and character rules apply to new input only. A device stored before they
+    # existed must still be returned, not turn into a 500.
+    device_id: str = Field(min_length=1)
+    name: str = Field(min_length=1)
 
 
 class DeviceSummary(BaseModel):

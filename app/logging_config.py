@@ -14,7 +14,24 @@ from structlog.typing import EventDict, WrappedLogger
 LOGGER_NAME = "netpulse"
 DEFAULT_LEVEL = "INFO"
 REDACTED = "***"
-SENSITIVE_KEYS = frozenset({"password", "token", "api_key", "authorization", "secret"})
+SENSITIVE_KEYS = frozenset(
+    {
+        "password",
+        "token",
+        "api_key",
+        "authorization",
+        "secret",
+        # Names introduced by authentication.
+        "access_token",
+        "refresh_token",
+        "hashed_password",
+        "password_hash",
+        "jwt_secret_key",
+        "client_secret",
+        "cookie",
+        "set-cookie",
+    }
+)
 
 _HANDLER_MARKER = "_netpulse_json_handler"
 

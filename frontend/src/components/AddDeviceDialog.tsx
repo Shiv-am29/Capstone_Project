@@ -1,5 +1,6 @@
 import { useEffect, useRef, useState, type ChangeEvent, type FormEvent, type ReactNode } from 'react'
 import { ApiError, createDevice } from '../api'
+import { isAbortError } from '../errors'
 import { capitalize } from '../format'
 import { DEVICE_TYPES, type Device } from '../types'
 import { isDeviceType, parseDevice, type FieldErrors, type FormValues } from '../validation'
@@ -19,6 +20,12 @@ interface Failure {
 // Maps a failed POST /devices to messages next to the fields (409, 422) or to one
 // message for the whole form (network, server and unexpected errors).
 function describeFailure(error: unknown): Failure {
+  if (error instanceof ApiError && error.status === 403) {
+    return {
+      fieldErrors: {},
+      message: 'You do not have permission to add devices. Your role may have changed.',
+    }
+  }
   if (error instanceof ApiError && error.status === 409) {
     return { fieldErrors: { device_id: error.message }, message: null }
   }
@@ -71,11 +78,13 @@ function Field({ id, label, hint, error, children }: FieldProps) {
 interface AddDeviceDialogProps {
   onClose: () => void
   onAdded: (device: Device) => void
+  // Called when the API says this user may not add devices (HTTP 403).
+  onForbidden?: () => void
 }
 
 // A modal registration form. Mount it to open it; every close goes through the native
 // dialog (Esc, backdrop, Cancel, success), which also returns focus to the opener.
-export function AddDeviceDialog({ onClose, onAdded }: AddDeviceDialogProps) {
+export function AddDeviceDialog({ onClose, onAdded, onForbidden }: AddDeviceDialogProps) {
   const dialogRef = useRef<HTMLDialogElement>(null)
   const formRef = useRef<HTMLFormElement>(null)
   const submitRef = useRef<HTMLButtonElement>(null)
@@ -151,6 +160,8 @@ export function AddDeviceDialog({ onClose, onAdded }: AddDeviceDialogProps) {
       closeDialog()
       onAdded(created)
     } catch (error: unknown) {
+      if (isAbortError(error)) return // signed out while the request ran: the dialog is going away
+      if (error instanceof ApiError && error.status === 403) onForbidden?.()
       const failure = describeFailure(error)
       setErrors(failure.fieldErrors)
       setFormError(failure.message)

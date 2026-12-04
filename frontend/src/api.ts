@@ -1,9 +1,11 @@
+import { apiRequest } from './apiClient'
 import { NO_FILTERS } from './filters'
 import type {
   Device,
   DeviceAlertCount,
   DeviceAnalytics,
   DeviceFilters,
+  DeviceStatus,
   LatestAlert,
   NewDevice,
   TypeBreakdown,
@@ -50,7 +52,7 @@ function toProblems(item: unknown): FieldProblem[] {
   return [{ field: String(loc[loc.length - 1]), message: msg.replace(/^Value error, /, '') }]
 }
 
-async function readApiError(response: Response, fallback: string): Promise<ApiError> {
+export async function readApiError(response: Response, fallback: string): Promise<ApiError> {
   let detail: unknown
   try {
     detail = ((await response.json()) as { detail?: unknown }).detail
@@ -83,10 +85,7 @@ export async function fetchDevices(
   signal?: AbortSignal,
 ): Promise<Device[]> {
   const url = devicesUrl(filters)
-  const response = await fetch(url, {
-    headers: { Accept: 'application/json' },
-    signal,
-  })
+  const response = await apiRequest(url, { signal })
   if (!response.ok) {
     throw await readApiError(response, `GET ${DEVICES_URL} failed with HTTP ${response.status}`)
   }
@@ -98,12 +97,12 @@ export async function fetchDevices(
   return data
 }
 
-// POST /devices answers 201 with the stored device, 409 for a duplicate device_id
-// and 422 when a field is invalid.
+// POST /devices (admin only) answers 201 with the stored device, 403 for a viewer, 409
+// for a duplicate device_id and 422 when a field is invalid.
 export async function createDevice(device: NewDevice, signal?: AbortSignal): Promise<Device> {
-  const response = await fetch(DEVICES_URL, {
+  const response = await apiRequest(DEVICES_URL, {
     method: 'POST',
-    headers: { 'Content-Type': 'application/json', Accept: 'application/json' },
+    headers: { 'Content-Type': 'application/json' },
     body: JSON.stringify(device),
     signal,
   })
@@ -116,6 +115,32 @@ export async function createDevice(device: NewDevice, signal?: AbortSignal): Pro
     throw new Error(`POST ${DEVICES_URL} returned an unexpected payload`)
   }
   return created
+}
+
+// PATCH /devices/{device_id}/status (admin only) answers 200 with the updated device, 403
+// for a viewer and 404 for an unknown device. Going from online to offline records an alert.
+export async function updateDeviceStatus(
+  deviceId: string,
+  status: DeviceStatus,
+  signal?: AbortSignal,
+): Promise<Device> {
+  // encodeURIComponent keeps any character of the ID inside the single path segment.
+  const path = `${DEVICES_URL}/${encodeURIComponent(deviceId)}/status`
+  const response = await apiRequest(path, {
+    method: 'PATCH',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify({ status }),
+    signal,
+  })
+  if (!response.ok) {
+    throw await readApiError(response, `PATCH ${DEVICES_URL}/{device_id}/status failed with HTTP ${response.status}`)
+  }
+
+  const updated: unknown = await response.json()
+  if (!isDevice(updated)) {
+    throw new Error(`PATCH ${DEVICES_URL}/{device_id}/status returned an unexpected payload`)
+  }
+  return updated
 }
 
 function isRecord(value: unknown): value is Record<string, unknown> {
@@ -181,10 +206,7 @@ function isDeviceAnalytics(value: unknown): value is DeviceAnalytics {
 
 // GET /analytics/devices: read-only device and alert analytics computed by the database.
 export async function fetchDeviceAnalytics(signal?: AbortSignal): Promise<DeviceAnalytics> {
-  const response = await fetch(ANALYTICS_URL, {
-    headers: { Accept: 'application/json' },
-    signal,
-  })
+  const response = await apiRequest(ANALYTICS_URL, { signal })
   if (!response.ok) {
     throw await readApiError(response, `GET ${ANALYTICS_URL} failed with HTTP ${response.status}`)
   }

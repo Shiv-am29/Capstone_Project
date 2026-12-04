@@ -12,45 +12,63 @@ devices. A React dashboard (`frontend/`) shows the device inventory and SQL anal
 python -m venv .venv
 source .venv/bin/activate
 python -m pip install -r requirements.txt
-uvicorn app.main:app --reload
+uvicorn app.main:app --reload --port 8001
 ```
 
-Open [http://127.0.0.1:8000/docs](http://127.0.0.1:8000/docs) for Swagger UI.
-The API also provides `GET /devices/summary`, the read-only
+Open [http://127.0.0.1:8001/docs](http://127.0.0.1:8001/docs) for Swagger UI.
+`GET /health` and `POST /auth/login` are public; **every other route needs a bearer
+token** (see [Authentication and security](#authentication-and-security)). The API also
+provides `GET /devices/summary`, the read-only
 `GET /analytics/devices` (see [SQL analytics](#sql-analytics)) and the simulated
 asynchronous `GET /devices/{device_id}/probe`. Probe results do not contact real
 devices or change device status or alerts.
 
-![NetPulse Swagger UI showing all nine API operations, with GET /analytics/devices executed](swagger-ui.png)
+![NetPulse Swagger UI: the eleven operations, locks on the protected ones, Authorize, and the documented 401 and 403 responses](swagger-ui.png)
 
-To try the alert flow, register an online device, patch it to `offline` twice,
-then list alerts. Exactly one alert is recorded for the online-to-offline
+Sign in once, keep the token in a shell variable and send it with every other call
+(create the demo accounts first, see [Demo users](#demo-users)):
+
+```bash
+TOKEN=$(curl -s -X POST "http://127.0.0.1:8001/auth/login" -H "Content-Type: application/json" \
+  -d "{\"username\":\"admin\",\"password\":\"$DEMO_ADMIN_PASSWORD\"}" | python -c "import json,sys; print(json.load(sys.stdin)['access_token'])")
+curl "http://127.0.0.1:8001/devices" -H "Authorization: Bearer $TOKEN"
+```
+
+In Swagger UI choose **Authorize**, paste only the `access_token` value and every
+locked operation sends it for you. Tokens expire after 30 minutes.
+
+To try the alert flow, sign in as an admin, register an online device, patch it to
+`offline` twice, then list alerts. Exactly one alert is recorded for the online-to-offline
 transition. Re-registering an existing ID returns HTTP 409. Data stays in
 `netpulse.db` across restarts; delete that file to start from an empty database.
 
 ## Registering devices
 
-`POST /devices` registers a device. All four fields are required; `status` is
-optional and defaults to `online`:
+`POST /devices` registers a device and needs an **admin** token. All four fields are
+required; `status` is optional and defaults to `online`:
 
 | Field         | Rule                                                                      |
 | ------------- | ------------------------------------------------------------------------- |
-| `device_id`   | text, at least 1 character; chosen by the caller and unique               |
-| `name`        | text, at least 1 character                                                |
+| `device_id`   | text, 1-64 characters, no `/` and no control characters; chosen by the caller and unique |
+| `name`        | text, 1-100 characters, no control characters                             |
 | `device_type` | `router`, `switch` or `server`                                            |
 | `ip_address`  | a valid IPv4 address, for example `192.168.80.10`                         |
 | `status`      | `online` (default) or `offline`                                           |
 
 Text is trimmed before it is checked and stored, so a blank or whitespace-only
 `device_id` or `name` is rejected. Responses: **201** with the stored device,
-**409** `{"detail": "Device 'RTR-106' already exists."}` for a duplicate
+**401** without a valid token, **403** for a viewer, **409**
+`{"detail": "Device 'RTR-106' already exists."}` for a duplicate
 `device_id` (also when two requests register the same ID at the same moment, which
 the database settles), and **422** with one entry per invalid field. Duplicate names
-and IP addresses are allowed. Avoid `/` in a `device_id`: such a device is stored
-but cannot be reached through `GET /devices/{device_id}`.
+and IP addresses are allowed. The limits and the character rules apply to new input
+only: a device stored under older rules is still returned as saved. A `/` is refused
+because such a device could not be fetched through `GET /devices/{device_id}`; control
+characters (line breaks, tabs, NUL) are refused because they corrupt displays and logs.
 
 ```bash
-curl -i -X POST "http://127.0.0.1:8000/devices" -H "Content-Type: application/json" \
+curl -i -X POST "http://127.0.0.1:8001/devices" -H "Content-Type: application/json" \
+  -H "Authorization: Bearer $TOKEN" \
   -d '{"device_id":"RTR-106","name":"Chennai-Edge-Router","device_type":"router","ip_address":"192.168.80.10"}'
 ```
 
@@ -74,9 +92,9 @@ HTTP 422. Filtering, sorting and paging run in SQL (`find_devices` in
 `SQLAlchemyDeviceRepository`), and `GET /devices/summary` still counts every device.
 
 ```bash
-curl "http://127.0.0.1:8000/devices?status=offline"
-curl "http://127.0.0.1:8000/devices?device_type=router&search=cisco"
-curl "http://127.0.0.1:8000/devices?limit=5&offset=5"
+curl "http://127.0.0.1:8001/devices?status=offline" -H "Authorization: Bearer $TOKEN"
+curl "http://127.0.0.1:8001/devices?device_type=router&search=cisco" -H "Authorization: Bearer $TOKEN"
+curl "http://127.0.0.1:8001/devices?limit=5&offset=5" -H "Authorization: Bearer $TOKEN"
 ```
 
 ## SQL analytics
@@ -89,7 +107,7 @@ none) and any other device type found is appended, so an empty database still ge
 a complete answer.
 
 ```bash
-curl "http://127.0.0.1:8000/analytics/devices"
+curl "http://127.0.0.1:8001/analytics/devices" -H "Authorization: Bearer $TOKEN"
 ```
 
 It reads two tables: `devices(device_id, name, device_type, ip_address, status)` and
@@ -214,19 +232,38 @@ adds nothing and makes no backup):
 
 ## React dashboard
 
-`frontend/` is a React + TypeScript + Vite app that talks to the API over HTTP.
+`frontend/` is a React + TypeScript + Vite app that talks to the API over HTTP. It opens
+on a **sign-in page**; the dashboard (and every request it makes to a protected route)
+exists only while someone is signed in.
 
-- **Inventory and summary.** It loads `GET /devices` when the page opens and shows
+- **Sign-in.** A responsive navy, blue and cyan page with labelled username and
+  password fields, a Show/Hide toggle, a "Signing in…" state and one generic error for
+  any failure ("Invalid username or password."). It calls `POST /auth/login`, then
+  `GET /auth/me`, and keeps the result in memory (see
+  [Sign-in and the in-memory session](#sign-in-and-the-in-memory-session)).
+- **Roles.** The header shows the signed-in username, a role badge and **Sign out**.
+  An **Admin** sees *Add Device* and a *Mark online/offline* button on every row; a
+  **Viewer** sees neither and has read-only access to the inventory, alerts and
+  analytics. Hiding a button is a convenience, not security: FastAPI refuses a
+  viewer's `POST`/`PATCH` with 403 whatever the page shows.
+- **Inventory and summary.** After sign-in it loads `GET /devices` and shows
   Total, Online and Offline device cards above the device inventory table (ID,
   name, type, IP address, status), with loading, empty and error states (and a
   "Try again" button). The cards always count the whole inventory. Device IDs are
   shown exactly as the API returns them, so any string ID works.
-- **Add Device.** The button in the header opens a form with the four required
+- **Add Device (admin).** The button in the header opens a form with the four required
   fields (device ID, name, type, IPv4 address). It checks them before sending
-  `POST /devices`, shows a busy state while the request runs, and reports a
+  `POST /devices` (the same rules as the API: an ID of at most 64 characters without
+  `/`, a name of at most 100, no control characters), shows a busy state while the
+  request runs, and reports a
   duplicate ID, invalid field values and network or server errors next to the
   fields or in the form. On success the form closes, a confirmation appears, and
   the table and cards reload.
+- **Change status (admin).** *Mark offline* / *Mark online* on a row calls
+  `PATCH /devices/{device_id}/status`. Going online to offline records an alert, so the
+  analytics reload with the table. If the API answers 403 (for example the account was
+  demoted meanwhile) an error notice appears, the user stays signed in, and the page
+  re-reads the role so the controls disappear.
 - **Search and filters.** Above the table, a search box (name, ID or IP address)
   and Status and Device Type selects are sent to `GET /devices` as the `search`,
   `status` and `device_type` query parameters, so the backend does the filtering.
@@ -248,21 +285,56 @@ Run FastAPI first (see above), then in a second terminal:
 cd frontend
 npm install
 npm run build   # type-checks and builds
-npm run dev     # http://localhost:5173/
+npm run lint
+npm run dev     # http://localhost:5173/  (or http://127.0.0.1:5173/)
 ```
 
-The Vite dev and preview servers proxy `/devices` (including `POST` and the query
-strings above) and `/analytics` to FastAPI at `http://127.0.0.1:8000`
-(`frontend/vite.config.ts`), so
-the browser calls the API on the Vite origin and no CORS configuration is needed. In
+The Vite dev and preview servers proxy `/auth`, `/devices` (including `POST`, `PATCH` and
+the query strings above) and `/analytics` to FastAPI at `http://127.0.0.1:8001`
+(`frontend/vite.config.ts`; set `API_PROXY_TARGET` to use another address), so the
+browser calls the API on the Vite origin and needs no CORS permission in development.
+The backend nevertheless allows exactly `http://localhost:5173` and
+`http://127.0.0.1:5173` (`CORS_ORIGINS`), so the app also works when it calls the API
+directly: start Vite with `VITE_API_BASE_URL=http://127.0.0.1:8001 npm run dev` and open
+it from either address. `VITE_API_BASE_URL` is a public setting, never a place for a
+secret. In
 development, React StrictMode runs the load effect twice; the first request is
 cancelled and the second returns HTTP 200.
 
-![NetPulse React dashboard with device and alert analytics, Add Device, search and filters](dashboard.png)
+### Sign-in and the in-memory session
+
+- **Where the token lives.** `POST /auth/login` returns a JWT. The browser keeps it in a
+  variable inside the API client (`frontend/src/apiClient.ts`) and the profile from
+  `GET /auth/me` in React state. **Nothing is written to `localStorage`,
+  `sessionStorage`, a cookie or the URL**, and the token is never rendered.
+- **Why a refresh signs you out.** The page's JavaScript memory is discarded when it
+  reloads, so the token is gone and the sign-in form comes back. That is the price of
+  not persisting a credential in the browser, where any script running on the page
+  could read it (a refresh token or an HttpOnly cookie would be the way to avoid
+  re-entering the password; neither is built here).
+- **Where the token goes.** `apiRequest` is the only code that calls `fetch`. It adds
+  `Authorization: Bearer ...` to protected calls only, sends no credentials or cookies
+  (`credentials: 'omit'`), refuses any URL that is not an API path on the configured
+  origin, and leaves the sign-in request without a token.
+- **Sign out** (or the token expiring after 30 minutes, or the API answering 401)
+  clears the token and profile, unmounts the dashboard, so its data disappears, and
+  cancels the requests still in flight. A late answer from an earlier session is
+  ignored. A 401 returns to the sign-in page with "Your session has ended"; a 403
+  shows a permission error and keeps the session.
+- **Errors.** Network failures, 5xx responses and unexpected payloads give short, fixed
+  messages. The sign-in form, the status button and the data panels never show text
+  from the server. Only the Add Device form shows the API's own field messages (a
+  duplicate ID, an invalid value), next to the field they belong to.
+
+![The sign-in page](login-screen.png)
+
+![NetPulse React dashboard as an Admin, with device and alert analytics, Add Device, status buttons, search and filters](dashboard.png)
+
+![The same dashboard as a Viewer: read-only, no Add Device and no Actions column](dashboard-viewer.png)
 
 ![The Add Device form](add-device-form.png)
 
-Pagination controls and status editing are not part of the UI.
+Pagination controls are not part of the UI.
 
 Run the async waiting demonstration from the project root:
 
@@ -296,9 +368,9 @@ Trace an offline alert with a custom request ID (Swagger UI cannot send custom
 headers):
 
 ```bash
-curl -i -X PATCH "http://127.0.0.1:8000/devices/RTR-401/status" \
+curl -i -X PATCH "http://127.0.0.1:8001/devices/RTR-401/status" \
   -H "Content-Type: application/json" -H "X-Request-ID: lab-trace-401" \
-  -d '{"status":"offline"}'
+  -H "Authorization: Bearer $TOKEN" -d '{"status":"offline"}'
 ```
 
 ```json
@@ -320,7 +392,8 @@ Events: `device_registration_requested`, `device_registered`,
 
 Levels: **INFO** for normal business events and request completion;
 **WARNING** for handled domain errors (404 unknown device, 409 duplicate), one
-per error with `error_type` and `device_id` only; **ERROR** for unexpected
+per error with `error_type` and `device_id` only, and for refused authentication
+and authorization (see below); **ERROR** for unexpected
 exceptions, logged with exception type and stack trace and then re-raised so
 FastAPI returns a 500 (`request_completed` is still emitted once).
 
@@ -330,7 +403,9 @@ Safe logging rules:
   bodies, query strings, credentials, connection URLs or raw exception text.
 - Never log an unvalidated client header; only validated request IDs are used.
 - `redact_sensitive` masks top-level fields named `password`, `token`,
-  `api_key`, `authorization` or `secret` (case-insensitive) as `"***"`. It is a
+  `api_key`, `authorization`, `secret`, `access_token`, `refresh_token`,
+  `hashed_password`, `password_hash`, `jwt_secret_key`, `client_secret`, `cookie` or
+  `set-cookie` (case-insensitive) as `"***"`. It is a
   last-resort safety net, not a substitute for care: it does not inspect nested
   structures, other field names or values, so still avoid logging whole bodies
   and personal data.
@@ -340,6 +415,219 @@ run in FastAPI's thread pool while the middleware runs on the ASGI event loop.
 `contextvars` are copied into those worker threads, so the request ID still
 reaches them; the trade-off is that database work occupies a pool thread for the
 whole request.
+
+## Authentication and security
+
+Hands-on 9 adds sign-in and roles to this same FastAPI + React project (the separate
+`handson_08_django/` workspace is untouched). Read
+[SECURITY_ASSESSMENT.md](SECURITY_ASSESSMENT.md) first: it classifies each security area
+as a confirmed issue, already protected or requires review, with the evidence. Missing
+authentication is the confirmed gap this step closes.
+
+### Users table and login schemas
+
+`UserRow` (`app/db/models.py`) is the `users` table:
+
+| Column            | Rule                                                                          |
+| ----------------- | ----------------------------------------------------------------------------- |
+| `id`              | integer primary key; `AUTOINCREMENT`, so a deleted user's id is never reused  |
+| `username`        | up to 64 characters, **unique** and indexed (`ix_users_username`), lower case only |
+| `hashed_password` | the Argon2 hash; the password itself is never stored                          |
+| `role`            | `admin` or `viewer`, enforced by a database `CHECK` constraint                |
+| `is_active`       | defaults to true; an inactive user cannot sign in                             |
+| `created_at`      | UTC (SQLite stores no time zone, so readers attach UTC again)                 |
+
+The lower-case rule is a second `CHECK`: SQLite compares text case-sensitively, so
+without it `Admin` and `admin` would be two look-alike accounts.
+
+`app/schemas.py` holds the request and response bodies of the authentication API:
+
+- `LoginRequest`: `username` (trimmed, lower-cased, 1-64 characters) and `password`
+  (a `SecretStr`, 1-128 characters, never trimmed). Unknown fields are rejected.
+- `UserResponse`: `id`, `username`, `role`, `is_active`, `created_at`. It has no
+  password or hash field, so a hash cannot be serialised by accident.
+- `TokenResponse`: `access_token`, `token_type` (`bearer`) and `expires_in` in seconds.
+
+The table is created by the existing `Base.metadata.create_all()` call in `init_db()`:
+starting the app (or any script that calls `init_db()`) adds `users` to an existing
+`netpulse.db`, never replaces the file, and leaves `devices` and `alerts` untouched.
+Back up the database before a schema change:
+
+```bash
+python - <<'PY'
+from datetime import UTC, datetime
+from pathlib import Path
+from scripts.seed_demo_alerts import backup_database
+
+print(backup_database(Path("netpulse.db").resolve(), Path("backups"), datetime.now(UTC)))
+PY
+```
+
+The `users` table starts empty. Accounts are created by the seed script
+(see [Demo users](#demo-users)); there is no self-registration endpoint.
+
+### Hashing a password is not signing a token
+
+The two solve different problems (`app/security.py`):
+
+| | Password hashing | Token signing |
+| --- | --- | --- |
+| Protects | a **stored** secret | a **claim in transit** |
+| Algorithm | Argon2id (salted, memory-hard, deliberately slow) | HMAC-SHA256 (HS256) with a server secret |
+| Reversible? | No: only "does this password match?" can be asked | The payload is readable by anyone; only *tampering* is detectable |
+| Used | once, at login | on every request afterwards |
+| If leaked | an attacker still has to guess each password slowly | an attacker who knows the **key** can forge tokens |
+
+`POST /auth/login` checks the password against the Argon2 hash and, if it matches,
+returns a JWT that says "user 7, issued at *t*, expires at *t*+30 min". The token holds
+only `sub` (user id), `iat` and `exp`: **not the role and no secret**. The server
+verifies the signature, the fixed algorithm (`HS256`; `alg: none` and other
+algorithms are refused) and the expiry, then looks the user up in the database on every
+request. A deactivated or deleted user, or a changed role, therefore takes effect
+immediately instead of when the token expires. Deleted users' ids are never reused
+(`AUTOINCREMENT`), so an old token cannot open a newer account.
+
+### Roles and the route matrix
+
+| Operation | No valid token | Viewer | Admin |
+| --- | --- | --- | --- |
+| `GET /health`, `POST /auth/login`, `/docs`, `/redoc`, `/openapi.json` | open | open | open |
+| `GET /auth/me` | 401 | 200 | 200 |
+| `GET /devices`, `/devices/summary`, `/devices/{device_id}`, `/devices/{device_id}/probe`, `/alerts`, `/analytics/devices` | 401 | 200 | 200 |
+| `POST /devices` (register) | 401 | **403** | 201 |
+| `PATCH /devices/{device_id}/status` | 401 | **403** | 200 |
+
+- **401** `{"detail": "Could not validate credentials."}` with `WWW-Authenticate: Bearer`,
+  for a missing, malformed, expired, forged or revoked token. All of those give the
+  same answer, so a caller cannot tell them apart. A failed login is also 401 with
+  `{"detail": "Invalid username or password."}`, identical for an unknown user, a wrong
+  password and an inactive account.
+- **403** `{"detail": "You do not have permission to perform this action."}`: the token is
+  fine but the role is not enough. Signing in again would not help, so there is no
+  `WWW-Authenticate` header.
+- Authorization is decided **before** the request body is validated, so a viewer who
+  posts an invalid body gets 403, not a 422 that would reveal the validation rules.
+  (A body that is not even parseable JSON is rejected with 422 first, by FastAPI.)
+- Protection is applied where the routers are included in `app/main.py`; `/health` and
+  the login route sit in their own public routers. A test fails if any OpenAPI
+  operation other than `GET /health` and `POST /auth/login` lacks a security requirement.
+- `GET /devices/{device_id}/probe` was reviewed for side effects: it only waits and
+  returns a simulated result, so any signed-in user may call it.
+
+### Configuration and secrets
+
+Settings come from the process environment, then from the git-ignored `.env`
+(`.env.example` lists the names with `<placeholders>`; it is tracked, so it must never
+hold a real value):
+
+| Variable | Meaning |
+| --- | --- |
+| `JWT_SECRET_KEY` | signing key, at least 32 characters |
+| `JWT_EXPIRE_MINUTES` | token lifetime, 1-1440, default 30 |
+| `CORS_ORIGINS` | allowed browser origins, default `http://localhost:5173,http://127.0.0.1:5173` |
+| `DEMO_ADMIN_PASSWORD`, `DEMO_VIEWER_PASSWORD` | seed-script passwords, see [Demo users](#demo-users) |
+
+There is **no built-in default key**. If `JWT_SECRET_KEY` is missing (or is still the
+`<placeholder>` from `.env.example`), the first start generates a random 86-character
+key and saves it to `.env` with owner-only permissions (`0600`). A key shorter than 32
+characters, a malformed `JWT_EXPIRE_MINUTES` or a `*` / malformed origin stops the app
+at start-up with a clear message that never echoes the value. When more than one worker
+is started for the first time, set `JWT_SECRET_KEY` yourself so they share one key.
+Changing the key signs everyone out.
+
+### Secure-coding controls
+
+| Area | Control |
+| --- | --- |
+| Passwords | Argon2id hashes only; a malformed stored hash is "no match", never an error; unknown usernames are verified against a dummy hash so timing does not reveal them |
+| Tokens | HS256 only; `sub`, `iat`, `exp` required; signature and expiry checked; `sub` must be a canonical integer |
+| SQL | parameterised SQLAlchemy only; `search` is escaped (`autoescape=True`) |
+| Input | `device_id` 1-64 characters without `/`; `name` 1-100 characters; no control characters; login `username` 1-64, `password` 1-128 |
+| Errors | 422 bodies keep only `loc`, `msg` and `type`: the submitted value (a password, say) is never echoed; an unexpected error is `{"detail": "Internal server error."}` with no stack trace |
+| Logging | one `authentication_failed` (with a reason code), `authorization_denied` or `login_succeeded` event; never a password, token, hash, `Authorization` header or the username typed in a failed login |
+| Headers | every response, errors and preflights included, carries `X-Content-Type-Options: nosniff`, `X-Frame-Options: DENY`, `Referrer-Policy: strict-origin-when-cross-origin`; login and profile responses add `Cache-Control: no-store` |
+| CORS | only the configured origins (never `*`), methods `GET`, `POST`, `PATCH`, headers `Authorization`, `Content-Type`, `X-Request-ID`, no cookies or credentials |
+| XSS | React escapes all rendered text; no `dangerouslySetInnerHTML`, `innerHTML` or `eval`; no token in `localStorage`, `sessionStorage` or cookies |
+| Secrets | `.env` is git-ignored; `.env.example` has placeholders only (a test enforces both) |
+
+### Known limitations
+
+This is a local learning setup, not a production deployment:
+
+- Plain **HTTP** on localhost. A real deployment needs HTTPS (and then HSTS) and proper
+  secret management.
+- No refresh tokens: after 30 minutes you sign in again. No token revocation list (a
+  deactivated user is blocked at once, but a stolen token of an active user works until
+  it expires), no MFA, no password-reset flow, and **no rate limiting** of login attempts
+  (Argon2's cost is the only brake).
+- `/docs` and `/redoc` load their JavaScript from `cdn.jsdelivr.net`: self-host or
+  disable them in production.
+- No `Content-Security-Policy` is set by the API (it serves JSON; Swagger UI needs inline
+  scripts).
+
+### Demo users
+
+`scripts/seed_users.py` creates the two demo accounts, an **admin** (role `admin`) and a
+**viewer** (role `viewer`). Their passwords are not in the code, on the command line or
+in Git: choose them yourself in the git-ignored `.env` (copy `.env.example` to `.env`
+first; keep them out of chat, commits and screenshots):
+
+```
+DEMO_ADMIN_PASSWORD=<12-128 characters>
+DEMO_VIEWER_PASSWORD=<a different password, 12-128 characters>
+```
+
+```bash
+python -m scripts.seed_users                    # first run inserts both accounts
+python -m scripts.seed_users                    # second run skips both: nothing changes
+python -m scripts.seed_users --reset-passwords  # deliberately replace the stored hashes
+```
+
+- The passwords are read from the environment or `.env` and checked **before** the
+  database is touched: a missing or `<placeholder>` value, a length outside 12-128, or
+  the same password for both accounts stops the script with a message that names the
+  variable but never its value.
+- Only missing users are inserted. An existing user is skipped and left exactly as it is
+  (the report says what it found, for example "already exists as viewer, inactive").
+  `--reset-passwords` replaces only the password hash of existing demo users; roles and
+  the active flag are never changed.
+- The report lists usernames, roles and what happened. It never prints a password or a
+  hash. `--database PATH` seeds another SQLite file (the default is the project's
+  `netpulse.db`), and `users` is created by `init_db()` if it is missing; devices and
+  alerts are not touched.
+
+![python -m scripts.seed_users run twice, then the users without hashes](seed-users.png)
+
+To check the roles from a terminal, keep the token in a shell variable (never paste it
+into chat or a screenshot):
+
+```bash
+API=http://127.0.0.1:8001
+login() { curl -s -X POST $API/auth/login -H "Content-Type: application/json" \
+  -d "{\"username\":\"$1\",\"password\":\"$2\"}" | python -c "import json,sys; print(json.load(sys.stdin)['access_token'])"; }
+VIEWER_TOKEN=$(login viewer "$DEMO_VIEWER_PASSWORD")
+curl -i $API/devices                                                     # 401: no token
+curl -i $API/devices -H "Authorization: Bearer not.a.valid.token"        # 401: invalid token
+curl -i -X POST $API/devices -H "Authorization: Bearer $VIEWER_TOKEN" \
+  -H "Content-Type: application/json" \
+  -d '{"device_id":"RTR-999","name":"Nope","device_type":"router","ip_address":"10.9.9.9"}'   # 403
+```
+
+![Live API: public health, both logins, 401 and 403 responses](auth-401-403.png)
+
+### Verification
+
+| Check | Result |
+| --- | --- |
+| Backend tests | `python -m pytest -q`: **315 passed** (102 before Hands-on 9); the one warning is the existing Starlette/httpx deprecation |
+| Frontend | `npm run lint` clean, `npm run build` succeeds |
+| Live API (port 8001, real `netpulse.db`) | both logins 200; no, invalid and tampered token 401; viewer `POST` and `PATCH` 403; reads 200 for both roles |
+| Admin writes | 201 / 200 only against an isolated copy of the database and in the tests; the live data was not written to |
+| Database | 20 devices and 6 alerts exactly as before (content fingerprint compared), 2 active users, `PRAGMA integrity_check` ok |
+| Browser | sign-in, wrong password, Admin and Viewer dashboards, role controls, Add Device, status change, sign-out, refresh requires sign-in, 401 and 403 handling, request cancellation on sign-out and a 390 px layout were exercised; CORS from `localhost` and `127.0.0.1` on port 5173, and a foreign origin refused |
+
+Each security control was also verified by breaking it on purpose and confirming a test
+fails; the results are in [SECURITY_ASSESSMENT.md](SECURITY_ASSESSMENT.md).
 
 ## Test
 
@@ -351,8 +639,18 @@ cd frontend && npm run build && npm run lint
 
 Python tests use temporary SQLite databases (the `get_session` dependency is
 overridden) and never touch `netpulse.db`; the demo-alert tests seed, back up and
-clean up temporary databases only. `npm run build` type-checks and builds the
-dashboard.
+clean up temporary databases only. `tests/conftest.py` fixes the signing key and other
+settings in the environment before the app is imported, so tests never read or write
+the real `.env`. The default `client` fixture is signed in as an admin so the earlier
+tests keep their assertions; use `viewer_client` or `anonymous_client` for 403 and 401
+cases. `npm run build` type-checks and builds the dashboard.
+
+Test files added or extended in Hands-on 9: `test_user_model.py` and
+`test_auth_schemas.py` (the table and the safe schemas), `test_security.py` (Argon2 and
+JWT), `test_config.py` (secrets, `.env`, CORS origins), `test_user_repository.py`,
+`test_auth_api.py` (login, bad and forged tokens, deleted and deactivated users, role
+changes, the route matrix, OpenAPI security, headers, CORS, validation, error bodies,
+log redaction, start-up) and `test_seed_users.py` (the seed script and idempotency).
 
 ![A passing pytest run and git diff --check](pytest-results.png)
 
@@ -378,17 +676,23 @@ in the archive. `*.zip` is ignored too, so the archive itself is not committed.
 ## Architecture
 
 - **Routes** (`app/routes`) define the HTTP contract and validate requests,
-  including the `GET /devices` query parameters; `app/main.py` maps domain
-  exceptions to HTTP errors.
+  including the `GET /devices` query parameters; `app/error_handlers.py` maps domain,
+  authentication and validation errors to HTTP responses. `health.py` and `auth.py` are
+  the public routers; `app/main.py` adds the sign-in requirement to every other router.
 - **Service** (`app/services`) implements device registration, lookup, listing
   (including the default page size) and status-transition rules without HTTP or
-  storage details.
+  storage details. `auth_service.py` holds the login and token rules.
+- **Security** (`app/security.py`, `app/auth.py`) hashes passwords with Argon2, signs and
+  verifies the JWTs, and provides the `get_current_user` and `require_admin`
+  dependencies. `app/middleware/security_headers.py` adds the response headers.
 - **Repository** (`app/repositories`) implements the `DeviceRepository` contract.
   `find_devices(DeviceQuery)` filters, sorts and pages devices, and `add_device`
   raises `DuplicateDeviceError` for a taken ID (which the service reports as 409).
   `SQLAlchemyDeviceRepository` is used by the app; `InMemoryDeviceRepository`
-  remains as a second implementation of the same contract.
-- **Database** (`app/db`) holds the engine, ORM models and the `get_session()`
+  remains as a second implementation of the same contract. `SQLAlchemyUserRepository`
+  implements `UserRepository` and is the only place that touches the `users` table.
+- **Database** (`app/db`) holds the engine, ORM models (`DeviceRow`, `AlertRow`,
+  `UserRow`) and the `get_session()`
   unit-of-work dependency: one session per request, committed once on success,
   rolled back on any exception and always closed. Repositories only stage writes,
   so a status change and its alert are saved together or not at all.
@@ -399,11 +703,13 @@ in the archive. `*.zip` is ignored too, so the archive itself is not committed.
   layers: the repository holds the SQLAlchemy queries, the service shapes the
   response, and the route only serves it.
 - **Config** (`app/config.py`) holds `DEFAULT_PAGE_SIZE`, `MAX_PAGE_SIZE`,
-  `REPEATED_ALERT_THRESHOLD` and `LATEST_ALERT_LIMIT`.
+  `REPEATED_ALERT_THRESHOLD`, `LATEST_ALERT_LIMIT`, the device ID and name limits and the
+  security settings (signing key, token lifetime, CORS origins) read from the environment
+  and `.env`.
 - **Scripts** (`scripts/`) hold operational tools: `seed_devices.py`,
-  `seed_demo_alerts.py` and `explain_analytics.py`.
+  `seed_demo_alerts.py`, `seed_users.py` and `explain_analytics.py`.
 - **Frontend** (`frontend/`) is the React dashboard; it only talks to the API over
-  HTTP.
+  HTTP, through one API client that holds the in-memory token.
 
 The app is one deployable modular monolith: these layers run in one process and
 are assembled by the FastAPI application. `app/dependencies.py` builds a

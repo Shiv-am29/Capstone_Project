@@ -16,11 +16,14 @@ NEW_DEVICE = {
 }
 
 
-def test_health_and_openapi_expose_nine_operations(client: TestClient) -> None:
+def test_health_and_openapi_expose_eleven_operations(client: TestClient) -> None:
     assert client.get("/health").json() == {"status": "ok"}
     paths = client.get("/openapi.json").json()["paths"]
-    assert sum(len(operations) for operations in paths.values()) == 9
+    # The nine operations of Hands-on 1-7 plus POST /auth/login and GET /auth/me.
+    assert sum(len(operations) for operations in paths.values()) == 11
     assert list(paths["/analytics/devices"]) == ["get"]
+    assert list(paths["/auth/login"]) == ["post"]
+    assert list(paths["/auth/me"]) == ["get"]
 
 
 def test_device_lifecycle_and_offline_alert(client: TestClient) -> None:
@@ -283,7 +286,7 @@ class BlindRepository:
 
 
 def test_concurrent_duplicate_registration_returns_409_not_500(
-    app: FastAPI,
+    app: FastAPI, admin_headers: dict[str, str]
 ) -> None:
     def blind_service(
         session: Session = Depends(get_session, scope="function"),
@@ -291,7 +294,7 @@ def test_concurrent_duplicate_registration_returns_409_not_500(
         return DeviceService(BlindRepository(SQLAlchemyDeviceRepository(session)))
 
     app.dependency_overrides[get_device_service] = blind_service
-    client = TestClient(app, raise_server_exceptions=False)
+    client = TestClient(app, raise_server_exceptions=False, headers=admin_headers)
 
     assert client.post("/devices", json=NEW_DEVICE).status_code == 201
     response = client.post("/devices", json=NEW_DEVICE)

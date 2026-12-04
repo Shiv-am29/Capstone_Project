@@ -32,7 +32,9 @@ def counts(session_factory: sessionmaker[Session]) -> tuple[int, int]:
 
 
 def test_crud_and_persistence_across_separate_sessions(
-    client: TestClient, session_factory: sessionmaker[Session]
+    client: TestClient,
+    session_factory: sessionmaker[Session],
+    admin_headers: dict[str, str],
 ) -> None:
     assert client.post("/devices", json=ROUTER).status_code == 201
     assert client.patch(
@@ -46,7 +48,7 @@ def test_crud_and_persistence_across_separate_sessions(
     # A second application instance on the same file sees the saved data.
     other = create_app()
     other.dependency_overrides[get_session] = session_dependency(session_factory)
-    other_client = TestClient(other)
+    other_client = TestClient(other, headers=admin_headers)
     assert [d["device_id"] for d in other_client.get("/devices").json()] == ["RTR-101"]
     assert len(other_client.get("/alerts").json()) == 1
 
@@ -101,7 +103,9 @@ def test_failure_before_commit_rolls_back_status_and_alert(
 
 
 def test_transaction_is_committed_before_response_is_sent(
-    app: FastAPI, session_factory: sessionmaker[Session]
+    app: FastAPI,
+    session_factory: sessionmaker[Session],
+    admin_headers: dict[str, str],
 ) -> None:
     events: list[str] = []
     unit_of_work = session_dependency(session_factory)
@@ -118,7 +122,10 @@ def test_transaction_is_committed_before_response_is_sent(
         "path": "/devices",
         "raw_path": b"/devices",
         "query_string": b"",
-        "headers": [(b"content-type", b"application/json")],
+        "headers": [
+            (b"content-type", b"application/json"),
+            (b"authorization", admin_headers["Authorization"].encode()),
+        ],
         "http_version": "1.1",
         "scheme": "http",
         "server": ("testserver", 80),

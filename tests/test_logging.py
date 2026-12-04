@@ -160,6 +160,23 @@ def test_redaction_masks_sensitive_fields_in_rendered_json(
     assert event["device_id"] == "RTR-TEST"
 
 
+def test_redaction_covers_the_field_names_authentication_adds() -> None:
+    names = [
+        "access_token",
+        "refresh_token",
+        "hashed_password",
+        "password_hash",
+        "jwt_secret_key",
+        "client_secret",
+        "Cookie",
+        "Set-Cookie",
+    ]
+
+    result = redact_sensitive(None, "info", {name: "DEMO-DO-NOT-USE" for name in names})
+
+    assert result == {name: "***" for name in names}
+
+
 def test_redaction_processor_is_exact_and_case_insensitive() -> None:
     result = redact_sensitive(
         None,

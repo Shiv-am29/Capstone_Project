@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useState } from 'react'
 import { fetchDevices } from '../api'
-import { describeError } from '../errors'
+import { describeError, isAbortError } from '../errors'
 import { NO_FILTERS, hasActiveFilters } from '../filters'
 import type { Device, DeviceFilters } from '../types'
 
@@ -39,7 +39,8 @@ export function useDevices(filters: DeviceFilters) {
         if (!controller.signal.aborted) setInventory({ key: inventoryKey, devices, error: null })
       })
       .catch((error: unknown) => {
-        if (!controller.signal.aborted) {
+        // A request cancelled by signing out is not an error to show.
+        if (!controller.signal.aborted && !isAbortError(error)) {
           setInventory({ key: inventoryKey, devices: null, error: describeError(error) })
         }
       })
@@ -54,7 +55,7 @@ export function useDevices(filters: DeviceFilters) {
         if (!controller.signal.aborted) setMatches({ key: matchesKey, devices, error: null })
       })
       .catch((error: unknown) => {
-        if (!controller.signal.aborted) {
+        if (!controller.signal.aborted && !isAbortError(error)) {
           setMatches({ key: matchesKey, devices: null, error: describeError(error) })
         }
       })
