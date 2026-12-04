@@ -39,11 +39,79 @@ Run the SQLite CRUD demonstration (temporary database, including a delete):
 python -m examples.sqlite_crud_demo
 ```
 
+## Structured logging and request tracing
+
+Application events are written to stdout as one JSON object per line by
+structlog (`app/logging_config.py`), configured once at startup through the
+standard `netpulse` logger (INFO by default). Uvicorn's own startup and access
+lines stay plain text and its handlers are untouched; add `--no-access-log` to
+hide the access lines.
+
+`app/middleware/request_id.py` runs for every HTTP request. It reads
+`X-Request-ID` only if it is 1-64 characters of letters, numbers, `_` or `-`;
+otherwise it generates `uuid4().hex`. The ID is bound with
+`structlog.contextvars`, so every event in that request (route, service,
+exception handler, middleware) carries it automatically, and it is returned in
+the `X-Request-ID` response header. Nothing passes the ID through function
+arguments.
+
+Trace an offline alert with a custom request ID (Swagger UI cannot send custom
+headers):
+
+```bash
+curl -i -X PATCH "http://127.0.0.1:8000/devices/RTR-401/status" \
+  -H "Content-Type: application/json" -H "X-Request-ID: lab-trace-401" \
+  -d '{"status":"offline"}'
+```
+
+```json
+{"device_id": "RTR-401", "previous_status": "online", "new_status": "offline", "event": "device_status_changed", "request_id": "lab-trace-401", "logger": "netpulse.services", "level": "info", "timestamp": "2026-12-04T04:32:30.336287Z"}
+{"device_id": "RTR-401", "event": "offline_alert_created", "request_id": "lab-trace-401", "logger": "netpulse.services", "level": "info", "timestamp": "2026-12-04T04:32:30.337443Z"}
+{"method": "PATCH", "path": "/devices/{device_id}/status", "status_code": 200, "duration_ms": 21.34, "event": "request_completed", "request_id": "lab-trace-401", "logger": "netpulse.http", "level": "info", "timestamp": "2026-12-04T04:32:30.354769Z"}
+```
+
+Events: `device_registration_requested`, `device_registered`,
+`device_status_changed` (only when the status really changes),
+`offline_alert_created` (once per online-to-offline transition), `domain_error`
+(404/409) and `request_completed`. Filter with
+`grep lab-trace-401` on the console output.
+
+- **`request_id`** identifies one HTTP request and changes on every request
+  (unless the client supplies it); it links all events of that request.
+- **`device_id`** identifies a network device and is the same across many
+  requests.
+
+Levels: **INFO** for normal business events and request completion;
+**WARNING** for handled domain errors (404 unknown device, 409 duplicate), one
+per error with `error_type` and `device_id` only; **ERROR** for unexpected
+exceptions, logged with exception type and stack trace and then re-raised so
+FastAPI returns a 500 (`request_completed` is still emitted once).
+
+Safe logging rules:
+
+- Log event names and safe identifiers (`device_id`, status) only; never request
+  bodies, query strings, credentials, connection URLs or raw exception text.
+- Never log an unvalidated client header; only validated request IDs are used.
+- `redact_sensitive` masks top-level fields named `password`, `token`,
+  `api_key`, `authorization` or `secret` (case-insensitive) as `"***"`. It is a
+  last-resort safety net, not a substitute for care: it does not inspect nested
+  structures, other field names or values, so still avoid logging whole bodies
+  and personal data.
+
+Because SQLAlchemy is synchronous, route and service events for database routes
+run in FastAPI's thread pool while the middleware runs on the ASGI event loop.
+`contextvars` are copied into those worker threads, so the request ID still
+reaches them; the trade-off is that database work occupies a pool thread for the
+whole request.
+
 ## Test
 
 ```bash
 python -m pytest -q
 ```
+
+Tests use temporary SQLite databases (the `get_session` dependency is
+overridden) and never touch `netpulse.db`.
 
 ## Architecture
 
