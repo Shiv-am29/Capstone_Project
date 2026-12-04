@@ -1,0 +1,13 @@
+# Virtual environment
+.venv/
+
+# Local SQLite database: every learner creates their own with `migrate`
+db.sqlite3
+db.sqlite3-journal
+
+# Python bytecode and caches
+__pycache__/
+*.py[cod]
+
+# Environment variables and secrets
+.env

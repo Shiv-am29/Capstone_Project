@@ -1,0 +1,59 @@
+{% load static %}<!DOCTYPE html>
+{# base.html is the shared page layout. The pages that extend it fill in the {% block %} areas. #}
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>{% block title %}NetPulse{% endblock %} | NetPulse</title>
+  <link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'%3E%3Crect width='32' height='32' rx='8' fill='%233d5af1'/%3E%3Cpath d='M5 17h5l3-8 5 14 3-6h6' fill='none' stroke='white' stroke-width='2.5' stroke-linecap='round' stroke-linejoin='round'/%3E%3C/svg%3E">
+  <link rel="stylesheet" href="{% static 'devices/css/netpulse.css' %}">
+</head>
+<body>
+  <a class="skip-link" href="#main">Skip to main content</a>
+
+  <div class="layout">
+    <aside class="sidebar">
+      <a class="brand" href="{% url 'devices:dashboard' %}" aria-label="NetPulse home">
+        <span class="brand__mark">{% include "devices/_icon.html" with name="pulse" %}</span>
+        <span class="brand__name">netpulse<span class="brand__dot">.</span></span>
+      </a>
+
+      {% with current=request.resolver_match.url_name %}
+      <nav class="nav" aria-label="Main navigation">
+        <p class="nav__label">Workspace</p>
+        <a class="nav__link" href="{% url 'devices:dashboard' %}"{% if current == "dashboard" %} aria-current="page"{% endif %}>
+          {% include "devices/_icon.html" with name="grid" %}
+          <span>Overview</span>
+        </a>
+        <a class="nav__link" href="{% url 'devices:device_list' %}"{% if current == "device_list" %} aria-current="page"{% endif %}>
+          {% include "devices/_icon.html" with name="server" %}
+          <span>Devices</span>
+          <span class="nav__badge">{{ total_devices }}</span>
+        </a>
+        <a class="nav__link nav__link--admin" href="{% url 'admin:index' %}">
+          {% include "devices/_icon.html" with name="shield" %}
+          <span>Django Admin</span>
+        </a>
+      </nav>
+      {% endwith %}
+    </aside>
+
+    <main class="main" id="main">
+      <header class="page-header">
+        <div>
+          <p class="eyebrow">{% block eyebrow %}Network operations{% endblock %}</p>
+          <h1>{% block heading %}NetPulse{% endblock %}</h1>
+          <p class="page-header__sub">{% block subheading %}{% endblock %}</p>
+        </div>
+        {# {% url %} builds the address from the route's name, so nothing is hardcoded. #}
+        <a class="button button--primary" href="{% url 'admin:devices_device_add' %}">
+          {% include "devices/_icon.html" with name="plus" %}
+          Add device
+        </a>
+      </header>
+
+      {% block content %}{% endblock %}
+    </main>
+  </div>
+</body>
+</html>

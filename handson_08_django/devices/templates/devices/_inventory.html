@@ -1,0 +1,94 @@
+{# The inventory panel, shared by the dashboard and the device list: filters, table and empty states. #}
+<section class="panel" aria-labelledby="inventory-title">
+  <header class="panel__header">
+    <div>
+      <h2 class="panel__title" id="inventory-title">Device inventory</h2>
+      <p class="panel__subtitle">Manage and monitor your network hardware.</p>
+    </div>
+    <p class="pill">{% if filters_active and total_devices %}{{ devices|length }} of {{ total_devices }}{% else %}{{ total_devices }} total{% endif %}</p>
+  </header>
+
+  {# A plain GET form: applying filters only changes the address (?q=...&status=...), never the data. #}
+  <form class="filters" method="get" action="{{ request.path }}" role="search" aria-label="Filter devices">
+    <div class="field field--search">
+      <label class="visually-hidden" for="{{ filter_form.q.id_for_label }}">{{ filter_form.q.label }}</label>
+      <span class="field__icon">{% include "devices/_icon.html" with name="search" %}</span>
+      {{ filter_form.q }}
+    </div>
+    <div class="field">
+      <label class="visually-hidden" for="{{ filter_form.device_type.id_for_label }}">{{ filter_form.device_type.label }}</label>
+      {{ filter_form.device_type }}
+    </div>
+    <div class="field">
+      <label class="visually-hidden" for="{{ filter_form.status.id_for_label }}">{{ filter_form.status.label }}</label>
+      {{ filter_form.status }}
+    </div>
+    <button class="button" type="submit">Apply filters</button>
+    {% if request.GET %}<a class="button button--ghost" href="{{ request.path }}">Clear filters</a>{% endif %}
+  </form>
+
+  {% if filter_form.errors %}
+    <p class="notice" role="status">Some filter values were not recognised, so they were ignored.</p>
+  {% endif %}
+
+  {% if devices %}
+    <div class="table-wrap">
+      <table class="table">
+        <caption class="visually-hidden">Devices, newest first</caption>
+        <thead>
+          <tr>
+            <th scope="col">Device</th>
+            <th scope="col">Type</th>
+            <th scope="col">IP address</th>
+            <th scope="col">Status</th>
+            <th scope="col">Location</th>
+            <th scope="col">Added</th>
+            <th scope="col"><span class="visually-hidden">Edit in Django Admin</span></th>
+          </tr>
+        </thead>
+        <tbody>
+          {% for device in devices %}
+            <tr>
+              <th scope="row" class="wrap">
+                <span class="device">
+                  <span class="type-icon">{% include "devices/_icon.html" with name=device.device_type|lower %}</span>
+                  <span class="device__text">
+                    <strong class="device__name">{{ device.device_name }}</strong>
+                    <span class="device__id mono">{{ device.device_id }}</span>
+                  </span>
+                </span>
+              </th>
+              <td class="nowrap" data-label="Type">{{ device.device_type }}</td>
+              <td class="mono wrap" data-label="IP address">{{ device.ip_address }}</td>
+              <td class="nowrap" data-label="Status"><span class="status status--{{ device.status|lower }}">{{ device.status }}</span></td>
+              <td class="wrap" data-label="Location">{{ device.location }}</td>
+              <td class="nowrap" data-label="Added">{{ device.created_at|date:"M j, Y" }}</td>
+              <td class="cell-action">
+                <a class="row-link" href="{% url 'admin:devices_device_change' device.pk %}" aria-label="Edit {{ device.device_name }} in Django Admin">
+                  {% include "devices/_icon.html" with name="arrow" %}
+                  <span class="row-link__text">Edit in admin</span>
+                </a>
+              </td>
+            </tr>
+          {% endfor %}
+        </tbody>
+      </table>
+    </div>
+  {% elif total_devices %}
+    <div class="empty-state">
+      <span class="empty-state__icon">{% include "devices/_icon.html" with name="search" %}</span>
+      <h3>No devices match your filters</h3>
+      <p>Try a different search, or <a href="{{ request.path }}">clear the filters</a> to see all {{ total_devices }} device{{ total_devices|pluralize }}.</p>
+    </div>
+  {% else %}
+    <div class="empty-state">
+      <span class="empty-state__icon">{% include "devices/_icon.html" with name="server" %}</span>
+      <h3>No devices yet</h3>
+      <p>The inventory is empty. Add your first device in Django Admin, or load the demo devices with <code>python manage.py seed_devices</code>.</p>
+      <a class="button button--primary" href="{% url 'admin:devices_device_add' %}">
+        {% include "devices/_icon.html" with name="plus" %}
+        Add device
+      </a>
+    </div>
+  {% endif %}
+</section>

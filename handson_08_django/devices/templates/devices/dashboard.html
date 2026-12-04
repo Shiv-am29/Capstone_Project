@@ -1,0 +1,18 @@
+{% extends "devices/base.html" %}
+
+{% block title %}Overview{% endblock %}
+{% block eyebrow %}Network operations{% endblock %}
+{% block heading %}Device overview{% endblock %}
+{% block subheading %}A clear view of the devices keeping your offices connected.{% endblock %}
+
+{% block content %}
+  {# Every number comes from the database: the view counted them with the ORM. #}
+  <dl class="stats" aria-label="Device summary">
+    {% include "devices/_stat_card.html" with label="Total devices" value=counts.total icon="server" tone="blue" note="Across all office locations" empty_note="No devices registered yet" %}
+    {% include "devices/_stat_card.html" with label="Online" value=counts.online icon="check" tone="green" note="Operating normally" empty_note="No devices online" %}
+    {% include "devices/_stat_card.html" with label="Offline" value=counts.offline icon="alert" tone="orange" note="Devices needing attention" empty_note="Nothing needs attention" %}
+    {% include "devices/_stat_card.html" with label="Locations" value=counts.locations icon="pin" tone="violet" note="Office locations covered" empty_note="No locations yet" %}
+  </dl>
+
+  {% include "devices/_inventory.html" %}
+{% endblock %}

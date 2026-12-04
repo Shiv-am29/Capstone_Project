@@ -1,0 +1,9 @@
+{# One summary card. Pass: label, value, icon, tone, note (shown when value is not 0) and empty_note. #}
+<div class="stat-card">
+  <div class="stat-card__top">
+    <dt class="stat-card__label">{{ label }}</dt>
+    <span class="stat-card__icon stat-card__icon--{{ tone }}">{% include "devices/_icon.html" with name=icon %}</span>
+  </div>
+  <dd class="stat-card__value">{{ value }}</dd>
+  <dd class="stat-card__note{% if value %} stat-card__note--{{ tone }}{% endif %}">{% if value %}{{ note }}{% else %}{{ empty_note }}{% endif %}</dd>
+</div>
